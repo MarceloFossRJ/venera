@@ -1,0 +1,63 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "h264",
+      "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+      "profile": "High",
+      "codec_type": "video",
+      "codec_tag_string": "avc1",
+      "codec_tag": "0x31637661",
+      "mime_codec_string": "avc1.64001e",
+      "width": 640,
+      "height": 480,
+      "coded_width": 640,
+      "coded_height": 480,
+      "has_b_frames": 2,
+      "sample_aspect_ratio": "1:1",
+      "display_aspect_ratio": "4:3",
+      "pix_fmt": "yuv420p",
+      "level": 30,
+      "chroma_location": "left",
+      "field_order": "progressive",
+      "is_avc": "true",
+      "nal_length_size": "4",
+      "id": "0x1",
+      "r_frame_rate": "10/1",
+      "avg_frame_rate": "75/7",
+      "time_base": "1/15360",
+      "start_pts": 0,
+      "start_time": "0.000000",
+      "duration_ts": 14336,
+      "duration": "0.933333",
+      "bit_rate": "82671",
+      "bits_per_raw_sample": "8",
+      "nb_frames": "10",
+      "extradata_size": 46,
+      "tags": {
+        "handler_name": "VideoHandler",
+        "vendor_id": "FFMP",
+        "encoder": "Lavc62.28.102 libx264"
+      }
+    }
+  ],
+  "format": {
+    "filename": "variable-frame-rate.mov",
+    "nb_streams": 1,
+    "nb_programs": 0,
+    "nb_stream_groups": 0,
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "format_long_name": "QuickTime / MOV",
+    "start_time": "0.000000",
+    "duration": "0.933333",
+    "size": "10595",
+    "bit_rate": "90814",
+    "probe_score": 100,
+    "tags": {
+      "major_brand": "qt  ",
+      "minor_version": "512",
+      "compatible_brands": "qt  ",
+      "encoder": "Lavf62.12.102"
+    }
+  }
+}
