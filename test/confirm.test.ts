@@ -13,36 +13,9 @@ import {
 import { proposeOutputName, type NamingFs } from "../src/naming.ts";
 import { createConfirmPrompt, createTextPrompt } from "../src/prompt.ts";
 import type { ConfirmQuestion, TextQuestion } from "../src/prompt.ts";
-import type { ReadableClip } from "../src/types.ts";
+import { CLIP_FOLDER, clips } from "./fixtures.ts";
 
-const FOLDER = "/clips";
-
-function makeClip(filename: string): ReadableClip {
-  return {
-    unreadable: false,
-    path: path.join(FOLDER, filename),
-    filename,
-    width: 1920,
-    height: 1080,
-    rotation: 0,
-    displayWidth: 1920,
-    displayHeight: 1080,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate: "30/1",
-    averageFrameRate: "30/1",
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    duration: 5,
-    isVeneraOutput: false,
-  };
-}
-
-function clips(...filenames: [string, ...string[]]): readonly [ReadableClip, ...ReadableClip[]] {
-  const [first, ...rest] = filenames;
-  return [makeClip(first), ...rest.map(makeClip)];
-}
+const FOLDER = CLIP_FOLDER;
 
 interface Recorded {
   readonly io: ConfirmIo;

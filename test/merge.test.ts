@@ -31,37 +31,17 @@ import { probeClip, VENERA_OUTPUT_TAG } from "../src/probe.ts";
 import { scanClips } from "../src/scan.ts";
 
 import type { ReadableClip } from "../src/types.ts";
+import { makeReadableClip } from "./fixtures.ts";
 
 const execFileAsync = promisify(execFile);
 
-/** A readable clip standing in for a probed source file. */
-function makeClip(filePath: string, duration?: number): ReadableClip {
-  return {
-    unreadable: false,
-    path: filePath,
-    filename: path.basename(filePath),
-    width: 1920,
-    height: 1080,
-    rotation: 0,
-    displayWidth: 1920,
-    displayHeight: 1080,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate: "30/1",
-    averageFrameRate: "30/1",
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    ...(duration === undefined ? {} : { duration }),
-    isVeneraOutput: false,
-  };
-}
-
+/** Source clips at real paths, each two seconds long, so the total is known. */
 function clipsOf(
   ...paths: [string, ...string[]]
 ): readonly [ReadableClip, ...ReadableClip[]] {
   const [first, ...rest] = paths;
-  return [makeClip(first, 2), ...rest.map((each) => makeClip(each, 2))];
+  const twoSeconds = (each: string): ReadableClip => makeReadableClip(each, { duration: 2 });
+  return [twoSeconds(first), ...rest.map(twoSeconds)];
 }
 
 /** Signal handlers in a Map, so a test can raise one without a real process. */
@@ -349,8 +329,13 @@ test("an unknown total duration leaves the fraction unknown", () => {
 });
 
 test("the total duration is unknown when any clip's duration is", () => {
-  assert.equal(totalDuration([makeClip("/a.mov", 2), makeClip("/b.mov", 3)]), 5);
-  assert.equal(totalDuration([makeClip("/a.mov", 2), makeClip("/b.mov")]), undefined);
+  const a = makeReadableClip("/a.mov", { duration: 2 });
+
+  assert.equal(totalDuration([a, makeReadableClip("/b.mov", { duration: 3 })]), 5);
+  assert.equal(
+    totalDuration([a, makeReadableClip("/b.mov", { duration: undefined })]),
+    undefined,
+  );
 });
 
 test("progress reads as a percentage, or as elapsed time when the total is unknown", () => {

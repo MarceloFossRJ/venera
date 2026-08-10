@@ -10,63 +10,16 @@ import {
   type CompatibilityReport,
 } from "../src/compat.ts";
 import type { ReadableClip } from "../src/types.ts";
-
-/**
- * Every field of a plausible clip, overridable one at a time. Display
- * dimensions and the computed frame rate follow their sources unless a test
- * overrides them, so a test only ever states the property it is about.
- */
-type ClipOverrides = { readonly [K in keyof ReadableClip]?: ReadableClip[K] | undefined };
-
-function makeClip(filename: string, overrides: ClipOverrides = {}): ReadableClip {
-  const width = overrides.width ?? 1920;
-  const height = overrides.height ?? 1080;
-  const rotation = overrides.rotation ?? 0;
-  const quarterTurn = rotation === 90 || rotation === 270;
-  const frameRate = overrides.frameRate ?? "30/1";
-
-  const merged: Record<string, unknown> = {
-    unreadable: false,
-    path: `/clips/${filename}`,
-    filename,
-    width,
-    height,
-    rotation,
-    displayWidth: quarterTurn ? height : width,
-    displayHeight: quarterTurn ? width : height,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate,
-    averageFrameRate: frameRate,
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    duration: 5,
-    isVeneraOutput: false,
-    ...overrides,
-  };
-
-  // `exactOptionalPropertyTypes` means an absent audio field must be missing,
-  // not present-and-undefined: that is the distinction the grouping relies on.
-  for (const [key, value] of Object.entries(merged)) {
-    if (value === undefined) delete merged[key];
-  }
-
-  return merged as unknown as ReadableClip;
-}
+import { makeReadableClip, names, type ClipOverrides } from "./fixtures.ts";
 
 /** A clip with no audio stream at all, the way `probeClip` reports one. */
 function silentClip(filename: string, overrides: ClipOverrides = {}): ReadableClip {
-  return makeClip(filename, {
+  return makeReadableClip(filename, {
     audioCodec: undefined,
     sampleRate: undefined,
     channelLayout: undefined,
     ...overrides,
   });
-}
-
-function names(clips: readonly ReadableClip[]): string[] {
-  return clips.map((clip) => clip.filename);
 }
 
 /** Asserts the report is incompatible and hands it back narrowed. */
@@ -91,7 +44,7 @@ function differencesByName(
 }
 
 test("a uniform set is compatible and keeps its tick order", () => {
-  const clips = [makeClip("c.mov"), makeClip("a.mov"), makeClip("b.mov")];
+  const clips = [makeReadableClip("c.mov"), makeReadableClip("a.mov"), makeReadableClip("b.mov")];
 
   const report = checkCompatibility(clips);
 
@@ -102,7 +55,7 @@ test("a uniform set is compatible and keeps its tick order", () => {
 });
 
 test("a single clip is compatible", () => {
-  const report = checkCompatibility([makeClip("only.mov")]);
+  const report = checkCompatibility([makeReadableClip("only.mov")]);
 
   assert.equal(report.kind, "compatible");
   assert.ok(report.kind === "compatible");
@@ -119,9 +72,9 @@ test("an empty selection is compatible with nothing in it", () => {
 
 test("one clip differing on coded dimensions is named, with that property", () => {
   const clips = [
-    makeClip("a.mov"),
-    makeClip("b.mov", { width: 1280, height: 720 }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { width: 1280, height: 720 }),
+    makeReadableClip("c.mov"),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -132,7 +85,7 @@ test("one clip differing on coded dimensions is named, with that property", () =
 });
 
 test("a clip differing only on video codec is incompatible", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov", { videoCodec: "hevc" })];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov", { videoCodec: "hevc" })];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -140,7 +93,7 @@ test("a clip differing only on video codec is incompatible", () => {
 });
 
 test("a clip differing only on pixel format is incompatible", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov", { pixelFormat: "yuv422p10le" })];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov", { pixelFormat: "yuv422p10le" })];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -148,7 +101,7 @@ test("a clip differing only on pixel format is incompatible", () => {
 });
 
 test("a clip differing only on declared frame rate is incompatible", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov", { frameRate: "60/1" })];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov", { frameRate: "60/1" })];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -157,7 +110,7 @@ test("a clip differing only on declared frame rate is incompatible", () => {
 });
 
 test("a clip differing only on sample rate is incompatible", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov", { sampleRate: 44100 })];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov", { sampleRate: 44100 })];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -165,7 +118,7 @@ test("a clip differing only on sample rate is incompatible", () => {
 });
 
 test("a clip differing only on channel layout is incompatible", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov", { channelLayout: "mono" })];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov", { channelLayout: "mono" })];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -173,8 +126,8 @@ test("a clip differing only on channel layout is incompatible", () => {
 });
 
 test("a half turn is incompatible even though the display dimensions match", () => {
-  const upright = makeClip("upright.mov");
-  const upsideDown = makeClip("upside-down.mov", { rotation: 180 });
+  const upright = makeReadableClip("upright.mov");
+  const upsideDown = makeReadableClip("upside-down.mov", { rotation: 180 });
 
   // The premise: these two really are indistinguishable by display dimensions.
   assert.equal(upright.displayWidth, upsideDown.displayWidth);
@@ -187,8 +140,8 @@ test("a half turn is incompatible even though the display dimensions match", () 
 });
 
 test("matching display dimensions over swapped coded dimensions are incompatible", () => {
-  const landscape = makeClip("landscape.mov", { width: 1920, height: 1080, rotation: 0 });
-  const portrait = makeClip("portrait.mov", { width: 1080, height: 1920, rotation: 90 });
+  const landscape = makeReadableClip("landscape.mov", { width: 1920, height: 1080, rotation: 0 });
+  const portrait = makeReadableClip("portrait.mov", { width: 1080, height: 1920, rotation: 90 });
 
   // The premise: a quarter turn makes the portrait clip display as landscape.
   assert.equal(landscape.displayWidth, portrait.displayWidth);
@@ -202,7 +155,7 @@ test("matching display dimensions over swapped coded dimensions are incompatible
 });
 
 test("a clip with audio among silent clips is incompatible", () => {
-  const clips = [silentClip("a.mov"), makeClip("loud.mov"), silentClip("b.mov")];
+  const clips = [silentClip("a.mov"), makeReadableClip("loud.mov"), silentClip("b.mov")];
 
   const report = assertIncompatible(checkCompatibility(clips));
 
@@ -221,10 +174,10 @@ test("clips that all lack audio are compatible on the audio properties", () => {
 
 test("two equally sized groups offer the one holding the earliest-ticked clip", () => {
   const clips = [
-    makeClip("first.mov", { frameRate: "24/1" }),
-    makeClip("second.mov"),
-    makeClip("third.mov", { frameRate: "24/1" }),
-    makeClip("fourth.mov"),
+    makeReadableClip("first.mov", { frameRate: "24/1" }),
+    makeReadableClip("second.mov"),
+    makeReadableClip("third.mov", { frameRate: "24/1" }),
+    makeReadableClip("fourth.mov"),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -236,12 +189,12 @@ test("two equally sized groups offer the one holding the earliest-ticked clip", 
 
 test("a three-way tie offers the group holding the earliest-ticked clip", () => {
   const clips = [
-    makeClip("a1.mov", { videoCodec: "prores" }),
-    makeClip("b1.mov", { videoCodec: "hevc" }),
-    makeClip("c1.mov"),
-    makeClip("c2.mov"),
-    makeClip("b2.mov", { videoCodec: "hevc" }),
-    makeClip("a2.mov", { videoCodec: "prores" }),
+    makeReadableClip("a1.mov", { videoCodec: "prores" }),
+    makeReadableClip("b1.mov", { videoCodec: "hevc" }),
+    makeReadableClip("c1.mov"),
+    makeReadableClip("c2.mov"),
+    makeReadableClip("b2.mov", { videoCodec: "hevc" }),
+    makeReadableClip("a2.mov", { videoCodec: "prores" }),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -257,12 +210,12 @@ test("a three-way tie offers the group holding the earliest-ticked clip", () => 
 
 test("groups of three, two and one offer the group of three", () => {
   const clips = [
-    makeClip("pair-1.mov", { sampleRate: 44100 }),
-    makeClip("trio-1.mov"),
-    makeClip("lonely.mov", { videoCodec: "prores" }),
-    makeClip("trio-2.mov"),
-    makeClip("pair-2.mov", { sampleRate: 44100 }),
-    makeClip("trio-3.mov"),
+    makeReadableClip("pair-1.mov", { sampleRate: 44100 }),
+    makeReadableClip("trio-1.mov"),
+    makeReadableClip("lonely.mov", { videoCodec: "prores" }),
+    makeReadableClip("trio-2.mov"),
+    makeReadableClip("pair-2.mov", { sampleRate: 44100 }),
+    makeReadableClip("trio-3.mov"),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -282,9 +235,9 @@ test("groups of three, two and one offer the group of three", () => {
 
 test("a set where every clip differs from every other offers no group", () => {
   const clips = [
-    makeClip("a.mov"),
-    makeClip("b.mov", { videoCodec: "hevc" }),
-    makeClip("c.mov", { width: 1280, height: 720 }),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { videoCodec: "hevc" }),
+    makeReadableClip("c.mov", { width: 1280, height: 720 }),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -300,8 +253,8 @@ test("a set where every clip differs from every other offers no group", () => {
 
 test("a declared rate diverging from the computed average warns but stays compatible", () => {
   const clips = [
-    makeClip("steady.mov"),
-    makeClip("variable.mov", { frameRate: "30/1", averageFrameRate: "75/7" }),
+    makeReadableClip("steady.mov"),
+    makeReadableClip("variable.mov", { frameRate: "30/1", averageFrameRate: "75/7" }),
   ];
 
   const report = checkCompatibility(clips);
@@ -317,7 +270,7 @@ test("a declared rate diverging from the computed average warns but stays compat
 
 test("the same rate written as a different fraction does not warn", () => {
   const report = checkCompatibility([
-    makeClip("a.mov", { frameRate: "30/1", averageFrameRate: "60/2" }),
+    makeReadableClip("a.mov", { frameRate: "30/1", averageFrameRate: "60/2" }),
   ]);
 
   assert.deepEqual(report.warnings, []);
@@ -325,7 +278,7 @@ test("the same rate written as a different fraction does not warn", () => {
 
 test("a near-miss NTSC average diverges from a whole declared rate", () => {
   const report = checkCompatibility([
-    makeClip("a.mov", { frameRate: "30/1", averageFrameRate: "30000/1001" }),
+    makeReadableClip("a.mov", { frameRate: "30/1", averageFrameRate: "30000/1001" }),
   ]);
 
   assert.equal(report.warnings.length, 1);
@@ -333,7 +286,7 @@ test("a near-miss NTSC average diverges from a whole declared rate", () => {
 
 test("an unreported average rate does not warn against itself", () => {
   const report = checkCompatibility([
-    makeClip("a.mov", { frameRate: "0/0", averageFrameRate: "0/0" }),
+    makeReadableClip("a.mov", { frameRate: "0/0", averageFrameRate: "0/0" }),
   ]);
 
   assert.deepEqual(report.warnings, []);
@@ -341,8 +294,8 @@ test("an unreported average rate does not warn against itself", () => {
 
 test("warnings survive an incompatible verdict", () => {
   const clips = [
-    makeClip("a.mov", { averageFrameRate: "2997/100" }),
-    makeClip("b.mov", { videoCodec: "hevc" }),
+    makeReadableClip("a.mov", { averageFrameRate: "2997/100" }),
+    makeReadableClip("b.mov", { videoCodec: "hevc" }),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -355,14 +308,14 @@ test("warnings survive an incompatible verdict", () => {
 
 test("a clip differing on several properties names all of them, in compare order", () => {
   const clips = [
-    makeClip("a.mov"),
-    makeClip("b.mov", {
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", {
       width: 1280,
       height: 720,
       videoCodec: "hevc",
       channelLayout: "mono",
     }),
-    makeClip("c.mov"),
+    makeReadableClip("c.mov"),
   ];
 
   const report = assertIncompatible(checkCompatibility(clips));
@@ -380,7 +333,7 @@ test("every compared property has a human-facing label", () => {
 });
 
 test("property values render for display, including absent audio", () => {
-  const clip = makeClip("a.mov", { rotation: 90 });
+  const clip = makeReadableClip("a.mov", { rotation: 90 });
 
   assert.equal(formatProperty(clip, "dimensions"), "1920x1080");
   assert.equal(formatProperty(clip, "rotation"), "90°");

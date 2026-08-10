@@ -19,32 +19,9 @@ import type { ConfirmResult } from "../src/confirm.ts";
 import type { MismatchResult } from "../src/mismatch.ts";
 import type { PickerResult } from "../src/picker-render.ts";
 import type { ClipInfo, ReadableClip } from "../src/types.ts";
+import { CLIP_FOLDER, makeReadableClip, makeUnreadableClip } from "./fixtures.ts";
 
-const FOLDER = "/clips";
-
-/** A clip that differs from the others only where a test asks it to. */
-function makeClip(filename: string, overrides: Partial<ReadableClip> = {}): ReadableClip {
-  return {
-    unreadable: false,
-    path: path.join(FOLDER, filename),
-    filename,
-    width: 1920,
-    height: 1080,
-    rotation: 0,
-    displayWidth: 1920,
-    displayHeight: 1080,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate: "30/1",
-    averageFrameRate: "30/1",
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    duration: 4,
-    isVeneraOutput: false,
-    ...overrides,
-  };
-}
+const FOLDER = CLIP_FOLDER;
 
 /** Everything the command reached for, and everything it said. */
 interface Recorder {
@@ -124,12 +101,7 @@ test("an empty folder says so and never prompts", async () => {
 });
 
 test("a folder holding only unreadable clips still opens the picker", async () => {
-  const unreadable: ClipInfo = {
-    unreadable: true,
-    path: `${FOLDER}/broken.mov`,
-    filename: "broken.mov",
-    reason: "moov atom not found",
-  };
+  const unreadable: ClipInfo = makeUnreadableClip("broken.mov", "moov atom not found");
   const recorded = recorder({ clips: [unreadable], pick: { outcome: "cancelled" } });
 
   assert.equal(await runMerge(FOLDER, recorded.io), 0);
@@ -138,7 +110,7 @@ test("a folder holding only unreadable clips still opens the picker", async () =
 });
 
 test("ticking nothing ends the run at zero", async () => {
-  const recorded = recorder({ clips: [makeClip("a.mov")], pick: { outcome: "empty" } });
+  const recorded = recorder({ clips: [makeReadableClip("a.mov")], pick: { outcome: "empty" } });
 
   assert.equal(await runMerge(FOLDER, recorded.io), 0);
   assert.match(said(recorded), /No clips ticked/);
@@ -149,7 +121,7 @@ test("ticking nothing ends the run at zero", async () => {
 
 test("cancelling the picker ends the run at zero", async () => {
   const recorded = recorder({
-    clips: [makeClip("a.mov")],
+    clips: [makeReadableClip("a.mov")],
     pick: { outcome: "cancelled" },
   });
 
@@ -161,7 +133,7 @@ test("cancelling the picker ends the run at zero", async () => {
 
 test("no terminal is reported as a sentence, not a stack trace", async () => {
   const recorded = recorder({
-    clips: [makeClip("a.mov")],
+    clips: [makeReadableClip("a.mov")],
     pickError: new Error(NON_INTERACTIVE_MESSAGE),
   });
 
@@ -183,8 +155,8 @@ test("a scan that fails is reported without a stack, at a non-zero code", async 
 });
 
 test("a compatible selection goes straight to the confirmation", async () => {
-  const a = makeClip("a.mov");
-  const b = makeClip("b.mov");
+  const a = makeReadableClip("a.mov");
+  const b = makeReadableClip("b.mov");
   const outputPath = path.join(FOLDER, "a-merged-2.mov");
   const recorded = recorder({
     clips: [a, b],
@@ -204,9 +176,9 @@ test("a compatible selection goes straight to the confirmation", async () => {
 });
 
 test("an incompatible selection is resolved before the confirmation", async () => {
-  const a = makeClip("a.mov");
-  const b = makeClip("b.mov");
-  const odd = makeClip("odd.mov", { width: 1280, height: 720 });
+  const a = makeReadableClip("a.mov");
+  const b = makeReadableClip("b.mov");
+  const odd = makeReadableClip("odd.mov", { width: 1280, height: 720 });
   const outputPath = path.join(FOLDER, "a-merged-2.mov");
 
   const recorded = recorder({
@@ -224,8 +196,8 @@ test("an incompatible selection is resolved before the confirmation", async () =
 });
 
 test("declining the mismatch offer ends the run at zero, before any name is taken", async () => {
-  const a = makeClip("a.mov");
-  const odd = makeClip("odd.mov", { width: 1280, height: 720 });
+  const a = makeReadableClip("a.mov");
+  const odd = makeReadableClip("odd.mov", { width: 1280, height: 720 });
   const recorded = recorder({
     clips: [a, odd],
     pick: { outcome: "selected", clips: [a, odd] },
@@ -239,7 +211,7 @@ test("declining the mismatch offer ends the run at zero, before any name is take
 });
 
 test("declining the confirmation ends the run at zero", async () => {
-  const a = makeClip("a.mov");
+  const a = makeReadableClip("a.mov");
   const recorded = recorder({
     clips: [a],
     pick: { outcome: "selected", clips: [a] },
@@ -252,7 +224,7 @@ test("declining the confirmation ends the run at zero", async () => {
 });
 
 test("a failed merge reports what failed at a non-zero code", async () => {
-  const a = makeClip("a.mov");
+  const a = makeReadableClip("a.mov");
   const outputPath = path.join(FOLDER, "a-merged-1.mov");
   const recorded = recorder({
     clips: [a],
@@ -275,7 +247,7 @@ test("a failed merge reports what failed at a non-zero code", async () => {
 });
 
 test("an interrupted merge reports the interrupt at the conventional code", async () => {
-  const a = makeClip("a.mov");
+  const a = makeReadableClip("a.mov");
   const outputPath = path.join(FOLDER, "a-merged-1.mov");
   const recorded = recorder({
     clips: [a],

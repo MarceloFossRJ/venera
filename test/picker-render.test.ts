@@ -23,47 +23,8 @@ import {
   type PickerState,
 } from "../src/picker-render.ts";
 import { NON_INTERACTIVE_MESSAGE, pickClips } from "../src/picker.ts";
-import type { ClipInfo, ReadableClip, UnreadableClip } from "../src/types.ts";
-
-/**
- * A plausible readable clip, overridable one field at a time. Display
- * dimensions follow the coded ones unless a test overrides them, so a test
- * only ever states the property it is about.
- */
-type ClipOverrides = { readonly [K in keyof ReadableClip]?: ReadableClip[K] | undefined };
-
-function makeClip(filename: string, overrides: ClipOverrides = {}): ReadableClip {
-  const merged: Record<string, unknown> = {
-    unreadable: false,
-    path: `/clips/${filename}`,
-    filename,
-    width: 1920,
-    height: 1080,
-    rotation: 0,
-    displayWidth: 1920,
-    displayHeight: 1080,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate: "30/1",
-    averageFrameRate: "30/1",
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    duration: 12,
-    isVeneraOutput: false,
-    ...overrides,
-  };
-
-  for (const [key, value] of Object.entries(merged)) {
-    if (value === undefined) delete merged[key];
-  }
-
-  return merged as unknown as ReadableClip;
-}
-
-function makeUnreadable(filename: string, reason: string): UnreadableClip {
-  return { unreadable: true, path: `/clips/${filename}`, filename, reason };
-}
+import type { ClipInfo } from "../src/types.ts";
+import { makeReadableClip, makeUnreadableClip } from "./fixtures.ts";
 
 /** A wide, tall terminal, so layout never interferes with an ordering test. */
 const roomyLayout = { columns: 100, viewportHeight: 20 } as const;
@@ -102,7 +63,7 @@ function selectedNames(state: PickerState): string[] {
 }
 
 test("an empty selection renders every row unticked with no ordinals", () => {
-  const state = stateOf([makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")]);
+  const state = stateOf([makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")]);
 
   assert.equal(boxOf(state, "a.mov"), "");
   assert.equal(boxOf(state, "b.mov"), "");
@@ -113,7 +74,7 @@ test("an empty selection renders every row unticked with no ordinals", () => {
 });
 
 test("ticking three rows numbers them in tick order, not list order", () => {
-  const start = stateOf([makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")]);
+  const start = stateOf([makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")]);
 
   // Deliberately out of list order: a list-order implementation renders 1,2,3
   // down the screen and fails every assertion below.
@@ -126,7 +87,7 @@ test("ticking three rows numbers them in tick order, not list order", () => {
 });
 
 test("unticking the middle selection renumbers the rest, keeping their order", () => {
-  const start = stateOf([makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")]);
+  const start = stateOf([makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")]);
   const ticked = tick(tick(tick(start, "c.mov"), "a.mov"), "b.mov");
 
   const state = tick(ticked, "a.mov");
@@ -138,7 +99,7 @@ test("unticking the middle selection renumbers the rest, keeping their order", (
 });
 
 test("re-ticking a previously unticked clip puts it last", () => {
-  const start = stateOf([makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")]);
+  const start = stateOf([makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")]);
   const ticked = tick(tick(tick(start, "c.mov"), "a.mov"), "b.mov");
   const untickedA = tick(ticked, "a.mov");
 
@@ -152,8 +113,8 @@ test("re-ticking a previously unticked clip puts it last", () => {
 
 test("a venera output is labelled on its row", () => {
   const state = stateOf([
-    makeClip("camera.mov"),
-    makeClip("merged.mov", { isVeneraOutput: true }),
+    makeReadableClip("camera.mov"),
+    makeReadableClip("merged.mov", { isVeneraOutput: true }),
   ]);
 
   assert.ok(rowFor(state, "merged.mov").includes(VENERA_OUTPUT_LABEL));
@@ -162,12 +123,11 @@ test("a venera output is labelled on its row", () => {
 
 test("a row shows filename, display dimensions and duration", () => {
   const state = stateOf([
-    makeClip("portrait.mov", {
+    // A quarter turn, so the display dimensions are the coded ones swapped.
+    makeReadableClip("portrait.mov", {
       width: 1920,
       height: 1080,
       rotation: 90,
-      displayWidth: 1080,
-      displayHeight: 1920,
       duration: 83,
     }),
   ]);
@@ -180,7 +140,7 @@ test("a row shows filename, display dimensions and duration", () => {
 
 test("an unreadable clip renders disabled with its reason and will not toggle", () => {
   const reason = "ffprobe reported no video stream";
-  const start = stateOf([makeClip("a.mov"), makeUnreadable("broken.mov", reason)]);
+  const start = stateOf([makeReadableClip("a.mov"), makeUnreadableClip("broken.mov", reason)]);
 
   const row = rowFor(start, "broken.mov");
   assert.ok(row.includes(UNREADABLE_LABEL), row);
@@ -195,8 +155,8 @@ test("an unreadable clip renders disabled with its reason and will not toggle", 
 
 test("an unreadable clip never reaches the confirmed selection", () => {
   const start = stateOf([
-    makeUnreadable("broken.mov", "boom"),
-    makeClip("a.mov"),
+    makeUnreadableClip("broken.mov", "boom"),
+    makeReadableClip("a.mov"),
   ]);
   const state = tick(tick(start, "a.mov"), "broken.mov");
 
@@ -204,7 +164,7 @@ test("an unreadable clip never reaches the confirmed selection", () => {
 });
 
 test("a list longer than the viewport scrolls a window that holds the cursor", () => {
-  const clips = Array.from({ length: 11 }, (_, index) => makeClip(`clip${index + 1}.mov`));
+  const clips = Array.from({ length: 11 }, (_, index) => makeReadableClip(`clip${index + 1}.mov`));
   const start = createPickerState(clips, { columns: 100, viewportHeight: 4 });
 
   const firstFrame = renderPicker(start);
@@ -225,7 +185,7 @@ test("a list longer than the viewport scrolls a window that holds the cursor", (
 });
 
 test("the window follows the cursor back up the list", () => {
-  const clips = Array.from({ length: 11 }, (_, index) => makeClip(`clip${index + 1}.mov`));
+  const clips = Array.from({ length: 11 }, (_, index) => makeReadableClip(`clip${index + 1}.mov`));
   let state = createPickerState(clips, { columns: 100, viewportHeight: 4 });
 
   for (let step = 0; step < 8; step += 1) state = moveCursor(state, 1);
@@ -239,7 +199,7 @@ test("the window follows the cursor back up the list", () => {
 });
 
 test("wrapping to the end of the list scrolls the window to it", () => {
-  const clips = Array.from({ length: 11 }, (_, index) => makeClip(`clip${index + 1}.mov`));
+  const clips = Array.from({ length: 11 }, (_, index) => makeReadableClip(`clip${index + 1}.mov`));
   const state = moveCursor(createPickerState(clips, { columns: 100, viewportHeight: 4 }), -1);
 
   assert.equal(state.cursor, 10);
@@ -248,7 +208,7 @@ test("wrapping to the end of the list scrolls the window to it", () => {
 });
 
 test("the position indicator follows the cursor", () => {
-  const clips = Array.from({ length: 11 }, (_, index) => makeClip(`clip${index + 1}.mov`));
+  const clips = Array.from({ length: 11 }, (_, index) => makeReadableClip(`clip${index + 1}.mov`));
   const start = createPickerState(clips, { columns: 100, viewportHeight: 4 });
 
   assert.ok(renderPicker(start).includes("1-4 of 11"), renderPicker(start));
@@ -260,7 +220,7 @@ test("the position indicator follows the cursor", () => {
 });
 
 test("the cursor wraps at both ends of the list", () => {
-  const clips = [makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")];
+  const clips = [makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")];
   const start = stateOf(clips);
 
   assert.equal(moveCursor(start, -1).cursor, 2);
@@ -269,7 +229,7 @@ test("the cursor wraps at both ends of the list", () => {
 
 test("a row wider than the terminal is truncated rather than wrapped", () => {
   const long = "MVI_20260809_143512_LONG_CAMERA_PREFIX_0042.mov";
-  const state = createPickerState([makeClip(long), makeClip("short.mov")], {
+  const state = createPickerState([makeReadableClip(long), makeReadableClip("short.mov")], {
     columns: 40,
     viewportHeight: 10,
   });
@@ -287,7 +247,7 @@ test("a row wider than the terminal is truncated rather than wrapped", () => {
 
 test("a long unreadable reason is truncated to the terminal width", () => {
   const state = createPickerState(
-    [makeUnreadable("broken.mov", "ffprobe exited with status 1: ".repeat(6))],
+    [makeUnreadableClip("broken.mov", "ffprobe exited with status 1: ".repeat(6))],
     { columns: 40, viewportHeight: 10 },
   );
 
@@ -297,7 +257,7 @@ test("a long unreadable reason is truncated to the terminal width", () => {
 });
 
 test("confirming with clips ticked returns them in tick order", () => {
-  const start = stateOf([makeClip("a.mov"), makeClip("b.mov"), makeClip("c.mov")]);
+  const start = stateOf([makeReadableClip("a.mov"), makeReadableClip("b.mov"), makeReadableClip("c.mov")]);
   const state = tick(tick(start, "c.mov"), "a.mov");
 
   const result = confirmSelection(state);
@@ -311,13 +271,13 @@ test("confirming with clips ticked returns them in tick order", () => {
 });
 
 test("confirming with nothing ticked is its own outcome", () => {
-  const state = stateOf([makeClip("a.mov")]);
+  const state = stateOf([makeReadableClip("a.mov")]);
 
   assert.deepEqual(confirmSelection(state), { outcome: "empty" });
 });
 
 test("cancelling is a different outcome from confirming", () => {
-  const state = stateOf([makeClip("a.mov")]);
+  const state = stateOf([makeReadableClip("a.mov")]);
   const ticked = tick(state, "a.mov");
 
   assert.deepEqual(cancelSelection(), { outcome: "cancelled" });
@@ -343,7 +303,7 @@ test("durations are formatted, and an absent one is marked as unknown", () => {
 });
 
 test("a clip with no duration still renders a row", () => {
-  const state = stateOf([makeClip("a.mov", { duration: undefined })]);
+  const state = stateOf([makeReadableClip("a.mov", { duration: undefined })]);
 
   assert.ok(rowFor(state, "a.mov").includes(UNKNOWN_DURATION));
 });
@@ -367,7 +327,7 @@ test("a non-interactive stdin fails with a clear message instead of hanging", as
   const output = new PassThrough();
 
   await assert.rejects(
-    pickClips([makeClip("a.mov")], { input, output }),
+    pickClips([makeReadableClip("a.mov")], { input, output }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.equal(error.message, NON_INTERACTIVE_MESSAGE);

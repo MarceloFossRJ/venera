@@ -17,49 +17,7 @@ import {
 import { createConfirmPrompt } from "../src/prompt.ts";
 import type { ConfirmPrompt, ConfirmQuestion } from "../src/prompt.ts";
 import type { ReadableClip } from "../src/types.ts";
-
-/**
- * The same plausible clip the compatibility tests use, overridable one field at
- * a time, so a test only ever states the property it is about.
- */
-type ClipOverrides = { readonly [K in keyof ReadableClip]?: ReadableClip[K] | undefined };
-
-function makeClip(filename: string, overrides: ClipOverrides = {}): ReadableClip {
-  const width = overrides.width ?? 1920;
-  const height = overrides.height ?? 1080;
-  const rotation = overrides.rotation ?? 0;
-  const quarterTurn = rotation === 90 || rotation === 270;
-  const frameRate = overrides.frameRate ?? "30/1";
-
-  const merged: Record<string, unknown> = {
-    unreadable: false,
-    path: `/clips/${filename}`,
-    filename,
-    width,
-    height,
-    rotation,
-    displayWidth: quarterTurn ? height : width,
-    displayHeight: quarterTurn ? width : height,
-    videoCodec: "h264",
-    pixelFormat: "yuv420p",
-    frameRate,
-    averageFrameRate: frameRate,
-    audioCodec: "aac",
-    sampleRate: 48000,
-    channelLayout: "stereo",
-    duration: 5,
-    isVeneraOutput: false,
-    ...overrides,
-  };
-
-  // An absent audio field must be missing, not present-and-undefined: that is
-  // the distinction the grouping — and so the report — relies on.
-  for (const [key, value] of Object.entries(merged)) {
-    if (value === undefined) delete merged[key];
-  }
-
-  return merged as unknown as ReadableClip;
-}
+import { makeReadableClip, names } from "./fixtures.ts";
 
 /** The report for `clips`, asserted to be incompatible and handed back narrowed. */
 function incompatibleReport(
@@ -68,10 +26,6 @@ function incompatibleReport(
   const report = checkCompatibility(clips);
   assert.ok(report.kind !== "compatible", "expected these clips to be incompatible");
   return report;
-}
-
-function names(clips: readonly ReadableClip[]): string[] {
-  return clips.map((clip) => clip.filename);
 }
 
 /** Everything `resolveMismatch` wrote, plus every question it asked. */
@@ -108,9 +62,9 @@ function writtenLines(recorded: Recorded): string[] {
 
 test("a one-outlier selection names the outlier, the property, and both values", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { frameRate: "60/1" }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { frameRate: "60/1" }),
+    makeReadableClip("c.mov"),
   ]);
 
   const recorded = recording(true);
@@ -132,9 +86,9 @@ test("a one-outlier selection names the outlier, the property, and both values",
 test("the offer keeps tick order rather than list order", async () => {
   // Ticked last-first-middle: any re-sorting, by name or by path, shows up.
   const report = incompatibleReport([
-    makeClip("z.mov"),
-    makeClip("a.mov", { videoCodec: "hevc" }),
-    makeClip("m.mov"),
+    makeReadableClip("z.mov"),
+    makeReadableClip("a.mov", { videoCodec: "hevc" }),
+    makeReadableClip("m.mov"),
   ]);
 
   const recorded = recording(true);
@@ -151,9 +105,9 @@ test("the offer keeps tick order rather than list order", async () => {
 
 test("declining the offer ends the run with nothing to merge", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { frameRate: "60/1" }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { frameRate: "60/1" }),
+    makeReadableClip("c.mov"),
   ]);
 
   const recorded = recording(false);
@@ -167,9 +121,9 @@ test("declining the offer ends the run with nothing to merge", async () => {
 
 test("the offer says how many clips it keeps and how many it drops", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { frameRate: "60/1" }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { frameRate: "60/1" }),
+    makeReadableClip("c.mov"),
   ]);
 
   const recorded = recording(false);
@@ -183,9 +137,9 @@ test("the offer says how many clips it keeps and how many it drops", async () =>
 
 test("a selection with no compatible pair reports it and offers nothing", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { videoCodec: "hevc" }),
-    makeClip("c.mov", { width: 1280, height: 720 }),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { videoCodec: "hevc" }),
+    makeReadableClip("c.mov", { width: 1280, height: 720 }),
   ]);
   assert.equal(report.kind, "no-subset");
 
@@ -206,14 +160,14 @@ test("a selection with no compatible pair reports it and offers nothing", async 
 
 test("a clip differing on several properties at once names each of them", () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", {
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", {
       width: 1280,
       height: 720,
       videoCodec: "hevc",
       channelLayout: "mono",
     }),
-    makeClip("c.mov"),
+    makeReadableClip("c.mov"),
   ]);
 
   const line = renderMismatch(report)
@@ -228,8 +182,8 @@ test("a clip differing on several properties at once names each of them", () => 
 
 test("a clip with no audio reads as absent rather than blank", () => {
   const report = incompatibleReport([
-    makeClip("loud.mov"),
-    makeClip("silent.mov", {
+    makeReadableClip("loud.mov"),
+    makeReadableClip("silent.mov", {
       audioCodec: undefined,
       sampleRate: undefined,
       channelLayout: undefined,
@@ -244,9 +198,9 @@ test("a clip with no audio reads as absent rather than blank", () => {
 
 test("a divergent frame rate is surfaced as a warning, not as a difference", () => {
   const report = incompatibleReport([
-    makeClip("steady.mov"),
-    makeClip("variable.mov", { averageFrameRate: "75/7" }),
-    makeClip("other.mov", { videoCodec: "hevc" }),
+    makeReadableClip("steady.mov"),
+    makeReadableClip("variable.mov", { averageFrameRate: "75/7" }),
+    makeReadableClip("other.mov", { videoCodec: "hevc" }),
   ]);
   assert.equal(report.warnings.length, 1);
 
@@ -260,19 +214,19 @@ test("a divergent frame rate is surfaced as a warning, not as a difference", () 
 });
 
 test("a report without warnings says nothing about frame rates", () => {
-  const report = incompatibleReport([makeClip("a.mov"), makeClip("b.mov", { videoCodec: "hevc" })]);
+  const report = incompatibleReport([makeReadableClip("a.mov"), makeReadableClip("b.mov", { videoCodec: "hevc" })]);
 
   assert.ok(!renderMismatch(report).includes(WARNINGS_HEADING));
 });
 
 test("the clips the offer continues with are themselves compatible", async () => {
   const report = incompatibleReport([
-    makeClip("trio-1.mov"),
-    makeClip("pair-1.mov", { sampleRate: 44100 }),
-    makeClip("trio-2.mov"),
-    makeClip("lonely.mov", { rotation: 90 }),
-    makeClip("pair-2.mov", { sampleRate: 44100 }),
-    makeClip("trio-3.mov"),
+    makeReadableClip("trio-1.mov"),
+    makeReadableClip("pair-1.mov", { sampleRate: 44100 }),
+    makeReadableClip("trio-2.mov"),
+    makeReadableClip("lonely.mov", { rotation: 90 }),
+    makeReadableClip("pair-2.mov", { sampleRate: 44100 }),
+    makeReadableClip("trio-3.mov"),
   ]);
 
   const result = await resolveMismatch(report, recording(true).io);
@@ -284,13 +238,13 @@ test("the clips the offer continues with are themselves compatible", async () =>
 });
 
 test("rendering is pure: it neither writes nor prompts", () => {
-  const report = incompatibleReport([makeClip("a.mov"), makeClip("b.mov", { videoCodec: "hevc" })]);
+  const report = incompatibleReport([makeReadableClip("a.mov"), makeReadableClip("b.mov", { videoCodec: "hevc" })]);
 
   assert.equal(renderMismatch(report), renderMismatch(report));
 });
 
 test("a compatible report is not something this module accepts", () => {
-  const report = checkCompatibility([makeClip("a.mov"), makeClip("b.mov")]);
+  const report = checkCompatibility([makeReadableClip("a.mov"), makeReadableClip("b.mov")]);
   assert.equal(report.kind, "compatible");
 
   // A compatible selection never reaches the offer, and the type says so:
@@ -304,9 +258,9 @@ test("a compatible report is not something this module accepts", () => {
 
 test("ctrl-c at the offer is a decline", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { frameRate: "60/1" }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { frameRate: "60/1" }),
+    makeReadableClip("c.mov"),
   ]);
 
   const input = new PassThrough();
@@ -331,9 +285,9 @@ test("ctrl-c at the offer is a decline", async () => {
 
 test("answering the real prompt yes continues with the subset", async () => {
   const report = incompatibleReport([
-    makeClip("a.mov"),
-    makeClip("b.mov", { frameRate: "60/1" }),
-    makeClip("c.mov"),
+    makeReadableClip("a.mov"),
+    makeReadableClip("b.mov", { frameRate: "60/1" }),
+    makeReadableClip("c.mov"),
   ]);
 
   const input = new PassThrough();

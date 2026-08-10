@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "node src/cli.ts",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
