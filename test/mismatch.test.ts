@@ -9,14 +9,13 @@ import {
   OFFER_HEADING,
   OUTLIERS_HEADING,
   WARNINGS_HEADING,
-  createConfirmPrompt,
   renderMismatch,
   resolveMismatch,
-  type ConfirmPrompt,
-  type ConfirmQuestion,
   type MismatchIo,
   type MismatchResult,
 } from "../src/mismatch.ts";
+import { createConfirmPrompt } from "../src/prompt.ts";
+import type { ConfirmPrompt, ConfirmQuestion } from "../src/prompt.ts";
 import type { ReadableClip } from "../src/types.ts";
 
 /**

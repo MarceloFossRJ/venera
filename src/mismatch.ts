@@ -3,18 +3,18 @@
  * instead: keep the largest group of clips that do match, or stop.
  *
  * The report is rendered by a pure function and the question is asked through
- * an injected prompt, so both answers — and the mismatch text itself — are
- * testable without a terminal. Nothing terminal is imported at load: the real
- * prompt is pulled in on demand inside `createConfirmPrompt`.
+ * an injected prompt — `./prompt.ts` owns the terminal — so both answers, and
+ * the mismatch text itself, are testable without one.
  *
  * Every word about a compared property comes from `./compat.ts`, so the report
  * says the same thing the comparison checked.
  */
 
 import { PROPERTY_LABELS, formatProperty } from "./compat.ts";
+import { createConfirmPrompt } from "./prompt.ts";
 
 import type { ClipDifference, FrameRateWarning, IncompatibleReport } from "./compat.ts";
-import type { Readable, Writable } from "node:stream";
+import type { ConfirmPrompt } from "./prompt.ts";
 import type { ReadableClip } from "./types.ts";
 
 /** The words a mismatch is reported with, so every caller says the same ones. */
@@ -28,24 +28,6 @@ export const WARNINGS_HEADING = "Uneven frame rates — these may not merge smoo
 const INDENT = "  ";
 /** Separates the properties one clip differs on. */
 const PROPERTY_SEPARATOR = "; ";
-
-/** A yes-or-no question, and the answer pressing enter gives. */
-export interface ConfirmQuestion {
-  readonly message: string;
-  readonly initialValue: boolean;
-}
-
-/**
- * Asks a yes-or-no question. Injected so a caller — or a test — can answer
- * without a terminal. A cancelled prompt is a `false`, never a `true`.
- */
-export type ConfirmPrompt = (question: ConfirmQuestion) => Promise<boolean>;
-
-/** The streams a real prompt draws on. Defaults to the process's own. */
-export interface PromptIo {
-  readonly input: Readable;
-  readonly output: Writable;
-}
 
 /** Where the mismatch is reported, and how the offer is put. */
 export interface MismatchIo {
@@ -121,29 +103,6 @@ export function renderMismatch(report: IncompatibleReport): string {
 
   return sections.map((lines) => lines.join("\n")).join("\n\n");
 }
-
-/**
- * The real prompt, over `io`'s streams. `@clack/prompts` is loaded on demand so
- * that importing this module — to render a report, or to test either answer —
- * pulls in nothing that touches a terminal.
- */
-export function createConfirmPrompt(io: PromptIo = processIo): ConfirmPrompt {
-  return async (question) => {
-    const { confirm } = await import("@clack/prompts");
-    const answer = await confirm({
-      message: question.message,
-      initialValue: question.initialValue,
-      input: io.input,
-      output: io.output,
-    });
-
-    // Clack answers with its cancellation symbol when the user presses ctrl-c.
-    // Only an explicit yes is a yes: a cancelled offer is a decline.
-    return answer === true;
-  };
-}
-
-const processIo: PromptIo = { input: process.stdin, output: process.stdout };
 
 const terminalIo: MismatchIo = {
   write: (text) => {
