@@ -14,6 +14,7 @@ import {
   VENERA_OUTPUT_TAG_VALUE,
   type ProbeRunner,
 } from "../src/probe.ts";
+import { tempOutputName } from "../src/merge.ts";
 import { findMissingBinaries } from "../src/preflight.ts";
 import { listMovFiles, scanClips } from "../src/scan.ts";
 import type { ReadableClip } from "../src/types.ts";
@@ -200,6 +201,20 @@ test("the scan lists only top-level .mov files, case-insensitively", async () =>
       ["a.MOV", "b.mov", "c.MoV"],
     );
     assert.ok(found.every((file) => path.isAbsolute(file)));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a merge temp file stranded by a hard kill is not offered as source footage", async () => {
+  const stranded = tempOutputName();
+  const folder = await makeFolder({ files: ["a.mov", stranded] });
+
+  try {
+    assert.deepEqual(
+      (await listMovFiles(folder)).map((file) => path.basename(file)),
+      ["a.mov"],
+    );
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
