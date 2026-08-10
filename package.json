@@ -2,7 +2,7 @@
   "name": "venera",
   "version": "0.1.0",
   "description": "A TypeScript CLI to merge and convert video or audio files.",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
     "venera": "./dist/cli.js"
