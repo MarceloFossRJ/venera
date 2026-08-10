@@ -21,6 +21,7 @@ import {
   totalDuration,
   type FfmpegExit,
   type FfmpegSpawner,
+  type InterruptSignal,
   type MergeDeps,
   type MergeProgress,
   type SignalSource,
@@ -47,9 +48,11 @@ function clipsOf(
 /** Signal handlers in a Map, so a test can raise one without a real process. */
 interface FakeSignals {
   readonly signals: SignalSource;
-  readonly raise: (signal: "SIGINT" | "SIGTERM") => void;
+  readonly raise: (signal: InterruptSignal) => void;
   /** How many handlers are still installed — zero once a merge has finished. */
   readonly installed: () => number;
+  /** How many are installed for one signal, so a leak can be named. */
+  readonly installedFor: (signal: InterruptSignal) => number;
 }
 
 function fakeSignals(): FakeSignals {
@@ -70,6 +73,7 @@ function fakeSignals(): FakeSignals {
     },
     installed: () =>
       [...handlers.values()].reduce((count, set) => count + set.size, 0),
+    installedFor: (signal) => handlers.get(signal)?.size ?? 0,
   };
 }
 
@@ -449,9 +453,11 @@ test("an interrupt stops ffmpeg, removes the temp file, and writes no output", a
   assert.ok(reservation.ok);
 
   const signals = fakeSignals();
+  let wroteTemp = false;
   const ffmpeg = fakeFfmpeg({
     onSpawn: async (args) => {
       await writeFile(String(args.at(-1)), "half a movie");
+      wroteTemp = true;
     },
     // Hangs until it is stopped, the way a real merge waits on ctrl-c.
     exitOnStop: { status: null, signal: "SIGTERM", stderr: "" },
@@ -467,7 +473,9 @@ test("an interrupt stops ffmpeg, removes the temp file, and writes no output", a
       realDeps(ffmpeg, signals),
     );
 
-    await waitFor(() => signals.installed() > 0);
+    // Both conditions: interrupting before the fake has written its temp file
+    // would race the cleanup against a write still in flight.
+    await waitFor(() => wroteTemp && signals.installed() > 0);
     signals.raise("SIGINT");
 
     await assert.rejects(merging, (error: unknown) => {
@@ -477,6 +485,51 @@ test("an interrupt stops ffmpeg, removes the temp file, and writes no output", a
     });
 
     assert.equal(ffmpeg.stops(), 1);
+    assert.deepEqual((await readdir(folder)).sort(), ["a.mov", "b.mov"]);
+    assert.equal(signals.installed(), 0);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a hangup stops the merge the same way ctrl-c does", async () => {
+  // Closing the terminal or dropping an SSH session is the interrupt whose
+  // wreckage the user never sees: a dot-prefixed `.part` file Finder hides.
+  const folder = await makeFolder(["a.mov", "b.mov"]);
+  const reservation = await reserveOutputPath(folder, "merged");
+  assert.ok(reservation.ok);
+
+  const signals = fakeSignals();
+  let wroteTemp = false;
+  const ffmpeg = fakeFfmpeg({
+    onSpawn: async (args) => {
+      await writeFile(String(args.at(-1)), "half a movie");
+      wroteTemp = true;
+    },
+    exitOnStop: { status: null, signal: "SIGTERM", stderr: "" },
+  });
+
+  try {
+    const merging = mergeClips(
+      {
+        clips: clipsOf(path.join(folder, "a.mov"), path.join(folder, "b.mov")),
+        outputPath: reservation.path,
+        reserved: true,
+      },
+      realDeps(ffmpeg, signals),
+    );
+
+    await waitFor(() => wroteTemp && signals.installedFor("SIGHUP") > 0);
+    signals.raise("SIGHUP");
+
+    await assert.rejects(merging, (error: unknown) => {
+      assert.ok(error instanceof MergeError);
+      assert.equal(error.interrupted, true);
+      return true;
+    });
+
+    assert.equal(ffmpeg.stops(), 1);
+    // No `.part` file, and the reserved name handed back.
     assert.deepEqual((await readdir(folder)).sort(), ["a.mov", "b.mov"]);
     assert.equal(signals.installed(), 0);
   } finally {
@@ -605,6 +658,98 @@ test("a successful merge renames the temp file over the reserved name", async ()
       sources,
     );
     assert.equal(signals.installed(), 0);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("every interrupt handler is detached after a merge that succeeded", async () => {
+  // A leaked SIGINT handler suppresses node's own termination, so the next
+  // ctrl-c the user presses — in this process or the next prompt — is swallowed.
+  const folder = await makeFolder(["a.mov"]);
+  const reservation = await reserveOutputPath(folder, "merged");
+  assert.ok(reservation.ok);
+
+  const signals = fakeSignals();
+  const duringMerge: Record<string, number> = {};
+  const watched: readonly InterruptSignal[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+  const ffmpeg = fakeFfmpeg({
+    onSpawn: async (args) => {
+      // Read after the first await: the handlers go on once `spawn` has
+      // returned, which is after this callback first suspends.
+      await writeFile(String(args.at(-1)), "the merged movie");
+      for (const signal of watched) duringMerge[signal] = signals.installedFor(signal);
+    },
+    exit: { status: 0, signal: null, stderr: "" },
+  });
+
+  try {
+    await mergeClips(
+      {
+        clips: clipsOf(path.join(folder, "a.mov")),
+        outputPath: reservation.path,
+        reserved: true,
+      },
+      realDeps(ffmpeg, signals),
+    );
+
+    // The premise: each one really was listening while ffmpeg ran.
+    assert.deepEqual(duringMerge, { SIGINT: 1, SIGTERM: 1, SIGHUP: 1 });
+    for (const signal of watched) {
+      assert.equal(signals.installedFor(signal), 0, `${signal} handler was left behind`);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a rename that fails after ffmpeg succeeded still removes the finished temp file", async () => {
+  // ffmpeg exited zero, so a complete file exists under the temp name. Cleanup
+  // must still run: the alternative is a hidden full-size file and a name the
+  // user can never reuse.
+  const folder = await makeFolder(["a.mov"]);
+  const reservation = await reserveOutputPath(folder, "merged");
+  assert.ok(reservation.ok);
+
+  const tempName = ".venera-merge-test.part";
+  const ffmpeg = fakeFfmpeg({
+    onSpawn: async (args) => {
+      await writeFile(String(args.at(-1)), "a complete movie");
+    },
+    exit: { status: 0, signal: null, stderr: "" },
+  });
+
+  const deps: MergeDeps = {
+    ...realDeps(ffmpeg, fakeSignals(), [], tempName),
+    fs: {
+      ...nodeMergeFs,
+      rename: async () => {
+        throw new Error("EXDEV: cross-device link not permitted");
+      },
+    },
+  };
+
+  try {
+    await assert.rejects(
+      mergeClips(
+        {
+          clips: clipsOf(path.join(folder, "a.mov")),
+          outputPath: reservation.path,
+          reserved: true,
+        },
+        deps,
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof MergeError);
+        assert.equal(error.interrupted, false);
+        assert.match(error.message, /cross-device link/);
+        return true;
+      },
+    );
+
+    // The temp file is gone and the reserved name was handed back.
+    assert.deepEqual(await readdir(folder), ["a.mov"]);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

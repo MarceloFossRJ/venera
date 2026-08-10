@@ -10,7 +10,8 @@
  * says the same thing the comparison checked.
  */
 
-import { PROPERTY_LABELS, formatProperty } from "./compat.ts";
+import { ABSENT_VALUE_LABEL, PROPERTY_LABELS, formatProperty } from "./compat.ts";
+import { displayName } from "./picker-render.ts";
 import { createConfirmPrompt } from "./prompt.ts";
 
 import type { ClipDifference, FrameRateWarning, IncompatibleReport } from "./compat.ts";
@@ -94,14 +95,23 @@ export function renderMismatch(report: IncompatibleReport): string {
         ]
       : [
           [NO_SUBSET_MESSAGE],
-          [`Compared with ${baseline.filename}:`, ...differenceLines],
+          [`Compared with ${displayName(baseline.filename)}:`, ...differenceLines],
         ];
 
-  if (report.warnings.length > 0) {
-    sections.push([WARNINGS_HEADING, ...report.warnings.map(renderWarning)]);
-  }
+  if (report.warnings.length > 0) sections.push([renderWarnings(report.warnings)]);
 
   return sections.map((lines) => lines.join("\n")).join("\n\n");
+}
+
+/**
+ * The frame-rate warnings on their own, for the verdict that has no report to
+ * carry them: a selection where every clip matches but one is variable-rate.
+ * Both callers render through here, so the advice is worded the same whether
+ * the merge went ahead or not. Empty when there is nothing to warn about.
+ */
+export function renderWarnings(warnings: readonly FrameRateWarning[]): string {
+  if (warnings.length === 0) return "";
+  return [WARNINGS_HEADING, ...warnings.map(renderWarning)].join("\n");
 }
 
 const terminalIo: MismatchIo = {
@@ -119,18 +129,20 @@ function renderDifference(difference: ClipDifference, baseline: ReadableClip): s
       `, not ${formatProperty(baseline, property)}`,
   );
 
-  return `${INDENT}${difference.clip.filename} — ${properties.join(PROPERTY_SEPARATOR)}`;
+  return `${INDENT}${displayName(difference.clip.filename)} — ${properties.join(PROPERTY_SEPARATOR)}`;
 }
 
 /** `  1. a.mov`, numbered the way the picker numbered the ticks. */
 function renderOfferedClip(clip: ReadableClip, index: number): string {
-  return `${INDENT}${index + 1}. ${clip.filename}`;
+  return `${INDENT}${index + 1}. ${displayName(clip.filename)}`;
 }
 
 function renderWarning(warning: FrameRateWarning): string {
+  const declared = warning.declared ?? ABSENT_VALUE_LABEL;
+  const computed = warning.computed ?? ABSENT_VALUE_LABEL;
   return (
-    `${INDENT}${warning.clip.filename} — ${PROPERTY_LABELS.frameRate} ` +
-    `${warning.declared} declared, ${warning.computed} measured`
+    `${INDENT}${displayName(warning.clip.filename)} — ${PROPERTY_LABELS.frameRate} ` +
+    `${declared} declared, ${computed} measured`
   );
 }
 

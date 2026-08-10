@@ -20,6 +20,7 @@ import {
   type NamingFs,
 } from "./naming.ts";
 import { INDENT } from "./mismatch.ts";
+import { displayName } from "./picker-render.ts";
 import { createConfirmPrompt, createTextPrompt } from "./prompt.ts";
 
 import type { ConfirmPrompt, TextPrompt } from "./prompt.ts";
@@ -29,6 +30,14 @@ import type { ReadableClip } from "./types.ts";
 export const CONFIRM_HEADING = "Merging, in the order you ticked them:";
 export const DESTINATION_HEADING = "Into:";
 export const NAME_QUESTION = "Name for the merged file";
+
+/**
+ * A folder that cannot be written to at all. `runMerge` prefixes this with
+ * `venera: `, so it reads as one sentence and exits non-zero.
+ */
+export function unwritableFolderMessage(folder: string, reason: string): string {
+  return `cannot write to ${folder}: ${reason}`;
+}
 
 
 /** How the plan is shown, how the two questions are asked, and where files live. */
@@ -74,22 +83,48 @@ export async function confirmOutput(
   io.write(`${renderPlan(clips, folder)}\n`);
 
   const reservation = await reserveName(clips, folder, io);
-  if (reservation === undefined) return { outcome: "stop" };
-
-  const accepted = await io.confirm({
-    message: `Merge ${clips.length} clips into ${reservation.path}?`,
-    // The user has just seen every clip and named the file; enter agrees with
-    // what is on the screen. Nothing is overwritten either way.
-    initialValue: true,
-  });
-
-  if (!accepted) {
-    // Nothing was written, so nothing may be left behind either.
-    await releaseOutputPath(reservation.path, io.fs);
-    return { outcome: "stop" };
+  if (reservation.outcome === "cancelled") return { outcome: "stop" };
+  if (reservation.outcome === "unwritable") {
+    // Not a decline: the user did not choose this, and no name they can type
+    // will fix it. Thrown so `runMerge` reports it and exits non-zero.
+    throw new Error(unwritableFolderMessage(folder, reservation.message));
   }
 
-  return { outcome: "proceed", clips, outputPath: reservation.path, reserved: true };
+  // From here a name is held, so nothing may leave this function without either
+  // handing it on or handing it back — an escaping throw would otherwise strand
+  // a zero-byte placeholder that blocks that filename for good.
+  try {
+    const accepted = await io.confirm({
+      message: `Merge ${clips.length} clips into ${reservation.path}?`,
+      // The user has just seen every clip and named the file; enter agrees with
+      // what is on the screen. Nothing is overwritten either way.
+      initialValue: true,
+    });
+
+    if (!accepted) {
+      // Nothing was written, so nothing may be left behind either.
+      await releaseOutputPath(reservation.path, io.fs);
+      return { outcome: "stop" };
+    }
+
+    return { outcome: "proceed", clips, outputPath: reservation.path, reserved: true };
+  } catch (error) {
+    await abandonReservation(reservation.path, io);
+    throw error;
+  }
+}
+
+/**
+ * Hands a held path back on the way out of a failure. Mirrors the merge's own
+ * `abandon`: a failure to release must not mask the error that brought us here,
+ * so it is swallowed.
+ */
+async function abandonReservation(target: string, io: ConfirmIo): Promise<void> {
+  try {
+    await releaseOutputPath(target, io.fs);
+  } catch {
+    // Cleanup is best effort; the original failure is the one worth reporting.
+  }
 }
 
 /**
@@ -101,19 +136,34 @@ export function renderPlan(
   clips: readonly [ReadableClip, ...ReadableClip[]],
   folder: string,
 ): string {
-  const lines = clips.map((clip, index) => `${INDENT}${index + 1}. ${clip.filename}`);
+  // Through `displayName`: this list is the order the user approves, and a name
+  // carrying an escape sequence could redraw it as a different one.
+  const lines = clips.map(
+    (clip, index) => `${INDENT}${index + 1}. ${displayName(clip.filename)}`,
+  );
   return [CONFIRM_HEADING, ...lines, "", `${DESTINATION_HEADING} ${folder}`].join("\n");
 }
 
+/** How the name loop ended. Only `reserved` holds a path. */
+type Reservation =
+  | { readonly outcome: "reserved"; readonly path: string }
+  | { readonly outcome: "cancelled" }
+  | { readonly outcome: "unwritable"; readonly message: string };
+
 /**
  * Asks for a name until one is free and is a name rather than a path, and
- * takes it. `undefined` when the user cancels, which is a decline.
+ * takes it.
+ *
+ * Only the problems a different name actually fixes — `empty`, `separator`,
+ * `taken` — go round the loop again. `unwritable` is the folder saying no, not
+ * the name: on a read-only volume or a full disk every name fails the same way,
+ * so re-asking would spin forever with ctrl-c as the only way out.
  */
 async function reserveName(
   clips: readonly [ReadableClip, ...ReadableClip[]],
   folder: string,
   io: ConfirmIo,
-): Promise<{ readonly path: string } | undefined> {
+): Promise<Reservation> {
   let initialValue = proposeOutputName(clips);
   let error: string | undefined;
 
@@ -123,10 +173,13 @@ async function reserveName(
       initialValue,
       ...(error === undefined ? {} : { error }),
     });
-    if (typed === undefined) return undefined;
+    if (typed === undefined) return { outcome: "cancelled" };
 
     const check = await reserveOutputPath(folder, typed, io.fs);
-    if (check.ok) return { path: check.path };
+    if (check.ok) return { outcome: "reserved", path: check.path };
+    if (check.problem === "unwritable") {
+      return { outcome: "unwritable", message: check.message };
+    }
 
     // Re-offer what they typed rather than the proposal: a rejected name is
     // usually one small edit away from a usable one.

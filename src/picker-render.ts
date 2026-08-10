@@ -168,6 +168,26 @@ export function renderPicker(state: PickerState): string {
     .join("\n");
 }
 
+/**
+ * `text` with every control and format character replaced by U+FFFD.
+ *
+ * Filenames reach the terminal verbatim, and a name carrying an ESC sequence
+ * emits cursor movement of its own: printed in the confirmation plan, later
+ * lines overwrite earlier ones, so the user approves a plausible numbered order
+ * and a different one reaches ffmpeg. Bidi overrides and zero-width characters
+ * reorder or hide text the same way without any escape at all.
+ *
+ * Replaced rather than refused — a cosmetic name must never block a merge — and
+ * one character for one, so a column sized from the raw name still lines up.
+ * The concat list keeps the real path untouched; this is display only.
+ */
+export function displayName(text: string): string {
+  return text.replaceAll(CONTROL_CHARACTERS, REPLACEMENT_CHARACTER);
+}
+
+const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}]/gu;
+const REPLACEMENT_CHARACTER = "\u{FFFD}";
+
 /** Seconds as `m:ss`, or `h:mm:ss` past an hour. Absent reads as unknown. */
 export function formatDuration(seconds: number | undefined): string {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
@@ -219,7 +239,7 @@ function renderRow(
 ): string {
   const marker = index === state.cursor ? CURSOR_MARKER : NO_CURSOR;
   const box = `[${boxContent(state, clip, ordinalWidth)}]`;
-  const name = truncateMiddle(clip.filename, nameWidth).padEnd(nameWidth);
+  const name = displayName(truncateMiddle(clip.filename, nameWidth)).padEnd(nameWidth);
 
   return `${marker}${box} ${name}${GAP}${clipDetails(clip)}`.trimEnd();
 }
@@ -237,7 +257,8 @@ function boxContent(state: PickerState, clip: ClipInfo, ordinalWidth: number): s
  * this is the picture the user recognizes, not the compatibility key.
  */
 function clipDetails(clip: ClipInfo): string {
-  if (clip.unreadable) return `${UNREADABLE_LABEL}: ${clip.reason}`;
+  // The reason quotes ffprobe's stderr, which quotes the filename back.
+  if (clip.unreadable) return `${UNREADABLE_LABEL}: ${displayName(clip.reason)}`;
 
   const parts = [
     `${clip.displayWidth}x${clip.displayHeight}`,

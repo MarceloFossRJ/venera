@@ -25,6 +25,20 @@ export type ProbeRunner = (filePath: string) => Promise<ProbeResult>;
 
 const MAX_PROBE_OUTPUT = 16 * 1024 * 1024;
 
+/**
+ * How long one metadata read may take before ffprobe is killed. Thirty seconds
+ * is generous for reading a header, and the case it exists for is not a slow
+ * read but one that never returns: a sleeping external drive, a pulled SD card,
+ * a stalled network mount. The whole scan runs before the picker draws, so
+ * without a deadline `venera merge` hangs with nothing on screen.
+ */
+export const PROBE_TIMEOUT_MS = 30_000;
+
+/** What a clip that ran out of time is reported as. */
+export function timedOutMessage(timeoutMs: number): string {
+  return `ffprobe did not answer within ${Math.round(timeoutMs / 1000)}s — the file may be on a disconnected or stalled drive`;
+}
+
 /** The exact argument list every probe uses; fixtures are captured with it. */
 export function ffprobeArgs(filePath: string): string[] {
   return [
@@ -38,27 +52,51 @@ export function ffprobeArgs(filePath: string): string[] {
   ];
 }
 
+/**
+ * Runs the system `ffprobe`, resolving even when it fails. `timeoutMs` is a
+ * seam for the tests, which cannot wait out the real deadline.
+ */
+export function createFfprobeRunner(timeoutMs: number = PROBE_TIMEOUT_MS): ProbeRunner {
+  return (filePath) =>
+    new Promise((resolve) => {
+      execFile(
+        "ffprobe",
+        ffprobeArgs(filePath),
+        {
+          encoding: "utf8",
+          maxBuffer: MAX_PROBE_OUTPUT,
+          timeout: timeoutMs,
+          // A read blocked in the kernel on unreachable storage never gets far
+          // enough to notice a SIGTERM; only SIGKILL is certain to end it.
+          killSignal: "SIGKILL",
+        },
+        (error: ExecFileException | null, stdout, stderr) => {
+          if (error === null) {
+            resolve({ status: 0, stdout, stderr });
+            return;
+          }
+
+          // `killed` is how node reports the deadline it enforced itself, and
+          // ffprobe said nothing on the way out, so the reason must come from
+          // here rather than from an empty stderr.
+          if (error.killed === true) {
+            resolve({ status: 1, stdout, stderr: timedOutMessage(timeoutMs) });
+            return;
+          }
+
+          const status = typeof error.code === "number" ? error.code : 1;
+          resolve({
+            status: status === 0 ? 1 : status,
+            stdout,
+            stderr: stderr === "" ? error.message : stderr,
+          });
+        },
+      );
+    });
+}
+
 /** Runs the system `ffprobe`, resolving even when it fails. */
-export const runFfprobe: ProbeRunner = (filePath) =>
-  new Promise((resolve) => {
-    execFile(
-      "ffprobe",
-      ffprobeArgs(filePath),
-      { encoding: "utf8", maxBuffer: MAX_PROBE_OUTPUT },
-      (error: ExecFileException | null, stdout, stderr) => {
-        if (error === null) {
-          resolve({ status: 0, stdout, stderr });
-          return;
-        }
-        const status = typeof error.code === "number" ? error.code : 1;
-        resolve({
-          status: status === 0 ? 1 : status,
-          stdout,
-          stderr: stderr === "" ? error.message : stderr,
-        });
-      },
-    );
-  });
+export const runFfprobe: ProbeRunner = createFfprobeRunner();
 
 /** Reads one clip. A failed probe becomes an unreadable record, never a throw. */
 export async function probeClip(
@@ -104,6 +142,11 @@ export function parseProbeOutput(filePath: string, stdout: string): ClipInfo {
   const rotation = normalizeRotation(displayMatrixRotation(video));
   const quarterTurn = rotation === 90 || rotation === 270;
 
+  const videoCodec = video.codec_name;
+  const pixelFormat = video.pix_fmt;
+  const frameRate = video.r_frame_rate;
+  const averageFrameRate = video.avg_frame_rate;
+
   const audioCodec = audio?.codec_name;
   const sampleRate = toNumber(audio?.sample_rate);
   const channelLayout = audio?.channel_layout;
@@ -118,10 +161,13 @@ export function parseProbeOutput(filePath: string, stdout: string): ClipInfo {
     rotation,
     displayWidth: quarterTurn ? video.height : video.width,
     displayHeight: quarterTurn ? video.width : video.height,
-    videoCodec: video.codec_name ?? "unknown",
-    pixelFormat: video.pix_fmt ?? "unknown",
-    frameRate: video.r_frame_rate ?? "0/0",
-    averageFrameRate: video.avg_frame_rate ?? "0/0",
+    // Spread when present, exactly like the audio fields: a field ffprobe did
+    // not report stays missing rather than collapsing onto a sentinel that two
+    // unrelated clips would share.
+    ...(videoCodec === undefined ? {} : { videoCodec }),
+    ...(pixelFormat === undefined ? {} : { pixelFormat }),
+    ...(frameRate === undefined ? {} : { frameRate }),
+    ...(averageFrameRate === undefined ? {} : { averageFrameRate }),
     ...(audioCodec === undefined ? {} : { audioCodec }),
     ...(sampleRate === undefined ? {} : { sampleRate }),
     ...(channelLayout === undefined ? {} : { channelLayout }),

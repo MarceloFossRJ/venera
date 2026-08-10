@@ -8,6 +8,7 @@ import {
   NAME_QUESTION,
   confirmOutput,
   renderPlan,
+  unwritableFolderMessage,
   type ConfirmIo,
 } from "../src/confirm.ts";
 import { proposeOutputName, type NamingFs } from "../src/naming.ts";
@@ -205,6 +206,28 @@ test("cancelling the name prompt ends the run without asking to confirm", async 
   assert.deepEqual([...recorded.files.keys()], []);
 });
 
+test("a name carrying an escape sequence cannot redraw the confirmation plan", () => {
+  // The plan is the order the user approves. A name holding ESC [ 2 A moves the
+  // cursor up two lines, so the line after it overwrites the line before it:
+  // the numbering on screen stops being the numbering that reaches ffmpeg.
+  const escape = "\u001b";
+  const selected = clips("first.mov", `second${escape}[2A.mov`, "third.mov");
+
+  const rendered = renderPlan(selected, FOLDER);
+  const lines = rendered.split("\n");
+
+  assert.equal(rendered.includes(escape), false, JSON.stringify(rendered));
+
+  // The ordinals still line up, one per clip, in order.
+  const heading = lines.indexOf(CONFIRM_HEADING);
+  assert.deepEqual(
+    lines.slice(heading + 1, heading + 4).map((line) => line.trim().slice(0, 2)),
+    ["1.", "2.", "3."],
+  );
+  const second = lines[heading + 2] ?? "";
+  assert.ok(second.includes("\u{FFFD}"), second);
+});
+
 test("the plan renders the same way twice and touches nothing", () => {
   const selected = clips("a.mov", "b.mov");
 
@@ -243,6 +266,97 @@ test("ctrl-c at the confirmation is a decline, and the reservation is released",
 
   assert.deepEqual(await pending, { outcome: "stop" });
   assert.deepEqual([...files.keys()], [], "a cancelled run leaves no placeholder behind");
+});
+
+test("an unwritable folder ends the run instead of re-prompting forever", async () => {
+  const selected = clips("a.mov", "b.mov");
+  const asked: TextQuestion[] = [];
+
+  await assert.rejects(
+    confirmOutput(selected, FOLDER, {
+      write: () => {},
+      text: async (question) => {
+        asked.push(question);
+        assert.ok(asked.length < 5, "the name prompt is looping on an unfixable problem");
+        return `attempt-${asked.length}`;
+      },
+      confirm: async () => {
+        throw new Error("nothing can be confirmed when nothing can be written");
+      },
+      fs: {
+        createExclusive: async () => {
+          throw new Error("EACCES: permission denied");
+        },
+        remove: async () => {},
+      },
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === unwritableFolderMessage(FOLDER, "EACCES: permission denied"),
+  );
+
+  assert.equal(asked.length, 1, "a different name cannot fix a read-only folder");
+});
+
+test("a taken name still goes round the loop, because a different name fixes it", async () => {
+  const taken = path.join(FOLDER, "holiday.mov");
+  const selected = clips("a.mov", "b.mov");
+  const recorded = recording({
+    typed: ["holiday", "holiday-2"],
+    accept: true,
+    existing: { [taken]: "an earlier merge" },
+  });
+
+  const result = await confirmOutput(selected, FOLDER, recorded.io);
+
+  assert.ok(result.outcome === "proceed", JSON.stringify(result));
+  assert.equal(recorded.names.length, 2);
+});
+
+test("a confirmation that throws gives the reserved name back before rethrowing", async () => {
+  const selected = clips("a.mov", "b.mov");
+  const recorded = recording({ typed: ["holiday"], accept: true });
+  const boom = new Error("the terminal went away");
+
+  await assert.rejects(
+    confirmOutput(selected, FOLDER, {
+      ...recorded.io,
+      confirm: async () => {
+        // The reservation exists at this point; the throw must not strand it.
+        assert.deepEqual([...recorded.files.keys()], [path.join(FOLDER, "holiday.mov")]);
+        throw boom;
+      },
+    }),
+    (error: unknown) => error === boom,
+  );
+
+  assert.deepEqual(
+    [...recorded.files.keys()],
+    [],
+    "a placeholder left behind would block that filename for good",
+  );
+});
+
+test("a release that fails while abandoning does not mask the original failure", async () => {
+  const selected = clips("a.mov", "b.mov");
+  const boom = new Error("the terminal went away");
+
+  await assert.rejects(
+    confirmOutput(selected, FOLDER, {
+      write: () => {},
+      text: async () => "holiday",
+      confirm: async () => {
+        throw boom;
+      },
+      fs: {
+        createExclusive: async () => true,
+        remove: async () => {
+          throw new Error("and the disk went away too");
+        },
+      },
+    }),
+    (error: unknown) => error === boom,
+  );
 });
 
 test("the real text prompt supplies the name the user types", async () => {

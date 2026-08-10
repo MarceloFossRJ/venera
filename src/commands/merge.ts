@@ -16,13 +16,13 @@
 import { checkCompatibility } from "../compat.ts";
 import { confirmOutput } from "../confirm.ts";
 import { mergeClips, MergeError } from "../merge.ts";
-import { resolveMismatch } from "../mismatch.ts";
+import { renderWarnings, resolveMismatch } from "../mismatch.ts";
 import { pickClips } from "../picker.ts";
 import { EMPTY_LIST_MESSAGE } from "../picker-render.ts";
 import { scanClips } from "../scan.ts";
 import { describeError } from "../errors.ts";
 
-import type { IncompatibleReport } from "../compat.ts";
+import type { FrameRateWarning, IncompatibleReport } from "../compat.ts";
 import type { ConfirmResult } from "../confirm.ts";
 import type { MergeOutcome, MergeRequest } from "../merge.ts";
 import type { MismatchResult } from "../mismatch.ts";
@@ -102,14 +102,33 @@ export async function runMerge(
     return SUCCESS_EXIT_CODE;
   }
 
-  const ordered = await settleSelection(picked.clips, io);
-  if (ordered === undefined) {
+  let settled: SettledSelection | undefined;
+  try {
+    settled = await settleSelection(picked.clips, io);
+  } catch (error) {
+    return fail(io, describeError(error));
+  }
+
+  if (settled === undefined) {
     io.out(`${STOPPED_MESSAGE}\n`);
     return SUCCESS_EXIT_CODE;
   }
 
-  // Everything up to here has written nothing; from here a name is held.
-  const confirmation = await io.confirm(ordered, folder);
+  // Said before the confirmation, not after it: a variable-rate clip in an
+  // otherwise matching selection is exactly the case the user may want to
+  // decline, and after the confirmation the advice comes too late to act on.
+  if (settled.warnings.length > 0) io.out(`${renderWarnings(settled.warnings)}\n`);
+
+  // Everything up to here has written nothing; from here a name is held. The
+  // confirmation gives its own reservation back before it throws, so there is
+  // nothing to clean up here — only something to say.
+  let confirmation: ConfirmResult;
+  try {
+    confirmation = await io.confirm(settled.clips, folder);
+  } catch (error) {
+    return fail(io, describeError(error));
+  }
+
   if (confirmation.outcome === "stop") {
     // The confirmation released whatever it had taken.
     io.out(`${STOPPED_MESSAGE}\n`);
@@ -134,6 +153,16 @@ export async function runMerge(
   }
 }
 
+/** What the compatibility stage settled on, and anything left to say about it. */
+interface SettledSelection {
+  readonly clips: readonly [ReadableClip, ...ReadableClip[]];
+  /**
+   * Only ever the compatible verdict's warnings. A mismatch report renders its
+   * own, so carrying them here too would say the same thing twice.
+   */
+  readonly warnings: readonly FrameRateWarning[];
+}
+
 /**
  * The clips to go on with: the whole selection when it is compatible, the
  * group the user accepted when it is not, and `undefined` when the run ends
@@ -142,12 +171,13 @@ export async function runMerge(
 async function settleSelection(
   clips: readonly [ReadableClip, ...ReadableClip[]],
   io: MergeCommandIo,
-): Promise<readonly [ReadableClip, ...ReadableClip[]] | undefined> {
+): Promise<SettledSelection | undefined> {
   const report = checkCompatibility(clips);
-  if (report.kind === "compatible") return clips;
+  if (report.kind === "compatible") return { clips, warnings: report.warnings };
 
   const resolved = await io.resolveMismatch(report);
-  return resolved.outcome === "continue" ? resolved.clips : undefined;
+  if (resolved.outcome !== "continue") return undefined;
+  return { clips: resolved.clips, warnings: [] };
 }
 
 function fail(io: MergeCommandIo, message: string): number {

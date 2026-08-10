@@ -172,6 +172,71 @@ test("clips that all lack audio are compatible on the audio properties", () => {
   assert.equal(report.kind, "compatible");
 });
 
+test("an unreported frame rate is not the same value as a reported 0/0", () => {
+  // ffprobe emits `"0/0"` for some mov streams — a rate it holds but could not
+  // compute — and omits `r_frame_rate` entirely for others. Collapsing the
+  // absent one onto a `"0/0"` sentinel made these two hash alike, so the
+  // stream-copy gate passed on clips nothing had actually compared.
+  const reported = makeReadableClip("reported.mov", { frameRate: "0/0" });
+  const absent = makeReadableClip("absent.mov", { frameRate: undefined });
+
+  assert.equal(reported.frameRate, "0/0");
+  assert.equal("frameRate" in absent, false, "the field must be missing, not undefined");
+
+  const report = assertIncompatible(checkCompatibility([reported, absent]));
+
+  assert.equal(report.kind, "no-subset");
+  assert.deepEqual(differencesByName(report), { "absent.mov": ["frameRate"] });
+});
+
+test("an unreported video codec is not the same value as a codec named unknown", () => {
+  const named = makeReadableClip("named.mov", { videoCodec: "unknown" });
+  const absent = makeReadableClip("absent.mov", { videoCodec: undefined });
+
+  const report = assertIncompatible(checkCompatibility([named, absent]));
+
+  assert.deepEqual(differencesByName(report), { "absent.mov": ["videoCodec"] });
+});
+
+test("an unreported pixel format is not the same value as a format named unknown", () => {
+  const named = makeReadableClip("named.mov", { pixelFormat: "unknown" });
+  const absent = makeReadableClip("absent.mov", { pixelFormat: undefined });
+
+  const report = assertIncompatible(checkCompatibility([named, absent]));
+
+  assert.deepEqual(differencesByName(report), { "absent.mov": ["pixelFormat"] });
+});
+
+test("an absent video field is reported as an absence, not as a sentinel", () => {
+  const absent = makeReadableClip("absent.mov", {
+    videoCodec: undefined,
+    frameRate: undefined,
+  });
+
+  assert.equal(formatProperty(absent, "videoCodec"), "none");
+  assert.equal(formatProperty(absent, "frameRate"), "none");
+});
+
+test("a clip reporting only one of the two frame rates warns about the absence", () => {
+  const report = checkCompatibility([
+    makeReadableClip("half.mov", { frameRate: undefined, averageFrameRate: "30/1" }),
+  ]);
+
+  assert.equal(report.warnings.length, 1);
+  const [warning] = report.warnings;
+  assert.ok(warning !== undefined);
+  assert.equal(warning.declared, undefined);
+  assert.equal(warning.computed, "30/1");
+});
+
+test("a clip reporting neither frame rate has nothing to warn about", () => {
+  const report = checkCompatibility([
+    makeReadableClip("mute.mov", { frameRate: undefined, averageFrameRate: undefined }),
+  ]);
+
+  assert.deepEqual(report.warnings, []);
+});
+
 test("two equally sized groups offer the one holding the earliest-ticked clip", () => {
   const clips = [
     makeReadableClip("first.mov", { frameRate: "24/1" }),

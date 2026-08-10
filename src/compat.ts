@@ -64,8 +64,9 @@ export interface ClipDifference {
  */
 export interface FrameRateWarning {
   readonly clip: ReadableClip;
-  readonly declared: string;
-  readonly computed: string;
+  /** Absent when ffprobe reported no rate; a warning needs only one of the two. */
+  readonly declared: string | undefined;
+  readonly computed: string | undefined;
 }
 
 /** Every clip shares one key: the whole selection can be stream-copied. */
@@ -202,9 +203,15 @@ function readProperty(
  * True when the declared rate is not the rate the clip actually averages.
  * Rates are exact fractions, so they are compared by cross-multiplying rather
  * than by string: `60/2` is `30/1`. Rates ffprobe could not compute (a zero
- * denominator, `"0/0"`) fall back to comparing the fractions as written.
+ * denominator, `"0/0"`) or did not report at all fall back to comparing what
+ * was reported, so an absent rate diverges from a present one and two absent
+ * rates say nothing worth warning about.
  */
 function hasDivergentFrameRate(clip: ReadableClip): boolean {
+  if (clip.frameRate === undefined || clip.averageFrameRate === undefined) {
+    return clip.frameRate !== clip.averageFrameRate;
+  }
+
   const declared = parseFraction(clip.frameRate);
   const computed = parseFraction(clip.averageFrameRate);
   if (declared === undefined || computed === undefined) {

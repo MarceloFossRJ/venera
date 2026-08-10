@@ -29,16 +29,23 @@ export interface ReadableClip {
   readonly displayWidth: number;
   readonly displayHeight: number;
 
-  readonly videoCodec: string;
-  readonly pixelFormat: string;
+  /**
+   * Absent when ffprobe did not report the field. There is no sentinel: a
+   * missing codec or pixel format must not compare equal to a real one that
+   * happens to be spelled the same way.
+   */
+  readonly videoCodec?: string;
+  readonly pixelFormat?: string;
 
   /**
    * Frame rates as the exact fractions ffprobe reports (`"30000/1001"`), not
    * rounded floats: `frameRate` is the declared rate (`r_frame_rate`) and
-   * `averageFrameRate` the computed one (`avg_frame_rate`). They can diverge.
+   * `averageFrameRate` the computed one (`avg_frame_rate`). They can diverge,
+   * and either can be absent — ffprobe also emits `"0/0"` for a rate it holds
+   * but could not compute, which is a different thing from not reporting one.
    */
-  readonly frameRate: string;
-  readonly averageFrameRate: string;
+  readonly frameRate?: string;
+  readonly averageFrameRate?: string;
 
   /**
    * Audio fields are absent when the clip has no audio stream, and any single

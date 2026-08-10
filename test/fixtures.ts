@@ -31,7 +31,8 @@ export type ClipOverrides = {
  *
  * Display dimensions follow the coded ones through `rotation` — a quarter turn
  * swaps them, a half turn does not — and the computed frame rate follows the
- * declared one, unless a test overrides them.
+ * declared one, unless a test overrides them. Overriding `frameRate` with
+ * `undefined` removes both rates, the way a probe that reported neither does.
  */
 export function makeReadableClip(
   nameOrPath: string,
@@ -41,7 +42,9 @@ export function makeReadableClip(
   const height = overrides.height ?? 1080;
   const rotation = overrides.rotation ?? 0;
   const quarterTurn = rotation === 90 || rotation === 270;
-  const frameRate = overrides.frameRate ?? "30/1";
+  // Read through `in` rather than `??`, so an explicit `undefined` removes the
+  // rate instead of falling back to the default and reintroducing a sentinel.
+  const frameRate = "frameRate" in overrides ? overrides.frameRate : "30/1";
 
   const merged: Record<string, unknown> = {
     unreadable: false,

@@ -10,6 +10,7 @@ import {
   OUTLIERS_HEADING,
   WARNINGS_HEADING,
   renderMismatch,
+  renderWarnings,
   resolveMismatch,
   type MismatchIo,
   type MismatchResult,
@@ -211,6 +212,25 @@ test("a divergent frame rate is surfaced as a warning, not as a difference", () 
     lines.some((line) => line.includes("variable.mov") && line.includes("75/7")),
     lines.join("\n"),
   );
+});
+
+test("warnings alone are worded exactly as the mismatch report words them", () => {
+  const report = incompatibleReport([
+    makeReadableClip("steady.mov"),
+    makeReadableClip("variable.mov", { averageFrameRate: "75/7" }),
+    makeReadableClip("other.mov", { videoCodec: "hevc" }),
+  ]);
+
+  const alone = renderWarnings(report.warnings);
+
+  assert.ok(alone.startsWith(WARNINGS_HEADING), alone);
+  // The compatible path has no report to render, so this is the only place the
+  // two can be held to the same wording.
+  assert.ok(renderMismatch(report).includes(alone), renderMismatch(report));
+});
+
+test("no warnings render as nothing at all, not as a bare heading", () => {
+  assert.equal(renderWarnings([]), "");
 });
 
 test("a report without warnings says nothing about frame rates", () => {

@@ -13,6 +13,7 @@ import {
   cancelSelection,
   confirmSelection,
   createPickerState,
+  displayName,
   formatDuration,
   moveCursor,
   renderPicker,
@@ -320,6 +321,62 @@ test("the viewport leaves room for the prompt's own lines", () => {
   assert.equal(viewportHeightFor(24, 11), 11);
   assert.equal(viewportHeightFor(10, 30), 6);
   assert.ok(viewportHeightFor(4, 30) >= 3, "never collapses to nothing");
+});
+
+// --- Filenames that fight the terminal -------------------------------------
+
+/** ESC, the character that starts every cursor-movement sequence. */
+const ESCAPE = "\u001b";
+/** RIGHT-TO-LEFT OVERRIDE, which reorders everything printed after it. */
+const BIDI_OVERRIDE = "\u202e";
+/** ZERO WIDTH SPACE, which occupies no column at all. */
+const ZERO_WIDTH = "\u200b";
+
+test("control and format characters are replaced, one for one", () => {
+  assert.equal(displayName(`bad${ESCAPE}[2Aname.mov`), "bad\u{FFFD}[2Aname.mov");
+  assert.equal(displayName(`in${BIDI_OVERRIDE}vom.txt`), "in\u{FFFD}vom.txt");
+  assert.equal(displayName(`a${ZERO_WIDTH}b.mov`), "a\u{FFFD}b.mov");
+  assert.equal(displayName("a\nb\r\tc.mov"), "a\u{FFFD}b\u{FFFD}\u{FFFD}c.mov");
+
+  // One character for one, so a column sized from the raw name still lines up.
+  const raw = `a${ESCAPE}b${BIDI_OVERRIDE}c.mov`;
+  assert.equal(displayName(raw).length, raw.length);
+});
+
+test("an ordinary name passes through untouched", () => {
+  assert.equal(displayName("IMG_0042.mov"), "IMG_0042.mov");
+  // Accents and emoji are not control characters, and must survive.
+  assert.equal(displayName("f\u00e9rias \u{1F334}.mov"), "f\u00e9rias \u{1F334}.mov");
+});
+
+test("a picker row cannot emit an escape sequence of its own", () => {
+  const state = stateOf([
+    makeReadableClip(`sneaky${ESCAPE}[2Aclip.mov`),
+    makeUnreadableClip("broken.mov", `moov atom not found${ESCAPE}[2A`),
+  ]);
+
+  const rendered = renderPicker(state);
+
+  assert.equal(rendered.includes(ESCAPE), false, JSON.stringify(rendered));
+  assert.ok(rendered.includes("\u{FFFD}"), rendered);
+  assert.ok(rendered.includes(UNREADABLE_LABEL), rendered);
+});
+
+test("the rendered rows stay aligned when a name carries an escape sequence", () => {
+  // The alignment is the point: the ordinals and the detail columns must sit
+  // where they would have sat had the name been ordinary.
+  const sneaky = `sneaky${ESCAPE}[2Aclip.mov`;
+  const plain = "sneakyX[2Aclip.mov";
+  assert.equal(sneaky.length, plain.length, "the two names must be the same width");
+
+  const withEscape = renderPicker(stateOf([makeReadableClip(sneaky), makeReadableClip("b.mov")]));
+  const withoutEscape = renderPicker(stateOf([makeReadableClip(plain), makeReadableClip("b.mov")]));
+
+  assert.equal(
+    withEscape.replaceAll("\u{FFFD}", "X"),
+    withoutEscape,
+    "an escaped name must lay the frame out exactly as a plain one of that width does",
+  );
 });
 
 test("a non-interactive stdin fails with a clear message instead of hanging", async () => {

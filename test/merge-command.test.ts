@@ -12,8 +12,11 @@ import {
   type MergeCommandIo,
 } from "../src/commands/merge.ts";
 import { MergeError, type MergeOutcome, type MergeRequest } from "../src/merge.ts";
+import { WARNINGS_HEADING } from "../src/mismatch.ts";
 import { NON_INTERACTIVE_MESSAGE } from "../src/picker.ts";
 import { EMPTY_LIST_MESSAGE } from "../src/picker-render.ts";
+
+import { confirmOutput, unwritableFolderMessage } from "../src/confirm.ts";
 
 import type { ConfirmResult } from "../src/confirm.ts";
 import type { MismatchResult } from "../src/mismatch.ts";
@@ -175,6 +178,59 @@ test("a compatible selection goes straight to the confirmation", async () => {
   assert.ok(said(recorded).includes(mergedMessage({ outputPath, clips: 2 })));
 });
 
+test("a compatible but variable-rate selection is warned about before the confirmation", async () => {
+  const steady = makeReadableClip("steady.mov");
+  const variable = makeReadableClip("variable.mov", {
+    frameRate: "30/1",
+    averageFrameRate: "75/7",
+  });
+  const outputPath = path.join(FOLDER, "steady-merged-2.mov");
+
+  const recorded = recorder({
+    clips: [steady, variable],
+    pick: { outcome: "selected", clips: [steady, variable] },
+    confirm: { outcome: "proceed", clips: [steady, variable], outputPath, reserved: true },
+  });
+
+  // The warning is only useful while the user can still decline, so it is read
+  // at the moment the confirmation is asked rather than at the end of the run.
+  let saidBeforeConfirm = "";
+  const io: MergeCommandIo = {
+    ...recorded.io,
+    confirm: async (clips, folder) => {
+      saidBeforeConfirm = said(recorded);
+      return await recorded.io.confirm(clips, folder);
+    },
+  };
+
+  assert.equal(await runMerge(FOLDER, io), 0);
+
+  assert.deepEqual(recorded.mismatches, [], "the selection matched; this is not a mismatch");
+  assert.ok(saidBeforeConfirm.includes(WARNINGS_HEADING), saidBeforeConfirm);
+  assert.ok(saidBeforeConfirm.includes("variable.mov"), saidBeforeConfirm);
+  assert.ok(saidBeforeConfirm.includes("75/7"), saidBeforeConfirm);
+  assert.equal(
+    saidBeforeConfirm.includes("steady.mov"),
+    false,
+    "only the clip that diverges is named",
+  );
+  assert.equal(recorded.merges.length, 1, "a warning is advice, not a refusal");
+});
+
+test("a compatible selection with steady rates says nothing about frame rates", async () => {
+  const a = makeReadableClip("a.mov");
+  const b = makeReadableClip("b.mov");
+  const outputPath = path.join(FOLDER, "a-merged-2.mov");
+  const recorded = recorder({
+    clips: [a, b],
+    pick: { outcome: "selected", clips: [a, b] },
+    confirm: { outcome: "proceed", clips: [a, b], outputPath, reserved: true },
+  });
+
+  assert.equal(await runMerge(FOLDER, recorded.io), 0);
+  assert.equal(said(recorded).includes(WARNINGS_HEADING), false, said(recorded));
+});
+
 test("an incompatible selection is resolved before the confirmation", async () => {
   const a = makeReadableClip("a.mov");
   const b = makeReadableClip("b.mov");
@@ -220,6 +276,73 @@ test("declining the confirmation ends the run at zero", async () => {
 
   assert.equal(await runMerge(FOLDER, recorded.io), 0);
   assert.ok(said(recorded).includes(STOPPED_MESSAGE));
+  wroteNothing(recorded);
+});
+
+test("a folder that cannot be written to is named, once, at a non-zero code", async () => {
+  const a = makeReadableClip("a.mov");
+  const recorded = recorder({ clips: [a], pick: { outcome: "selected", clips: [a] } });
+
+  // The real confirmation, over a folder that refuses every name.
+  const io: MergeCommandIo = {
+    ...recorded.io,
+    confirm: async (selected, folder) =>
+      await confirmOutput(selected, folder, {
+        write: (text) => recorded.out.push(text),
+        text: async () => "holiday",
+        confirm: async () => true,
+        fs: {
+          createExclusive: async () => {
+            throw new Error("EROFS: read-only file system");
+          },
+          remove: async () => {},
+        },
+      }),
+  };
+
+  assert.equal(await runMerge(FOLDER, io), 1);
+  assert.equal(
+    recorded.err.join(""),
+    `venera: ${unwritableFolderMessage(FOLDER, "EROFS: read-only file system")}\n`,
+  );
+  wroteNothing(recorded);
+});
+
+test("a confirmation that throws is reported as a sentence, not a stack trace", async () => {
+  const a = makeReadableClip("a.mov");
+  const recorded = recorder({ clips: [a], pick: { outcome: "selected", clips: [a] } });
+  const io: MergeCommandIo = {
+    ...recorded.io,
+    confirm: async () => {
+      throw new Error("EACCES: permission denied, open '/clips/a-merged-1.mov'");
+    },
+  };
+
+  assert.equal(await runMerge(FOLDER, io), 1);
+
+  const reported = recorded.err.join("");
+  assert.match(reported, /permission denied/);
+  assert.ok(!reported.includes("    at "), "an error message must carry no stack");
+  wroteNothing(recorded);
+});
+
+test("a mismatch prompt that throws is reported rather than escaping the run", async () => {
+  const a = makeReadableClip("a.mov");
+  const odd = makeReadableClip("odd.mov", { width: 1280, height: 720 });
+  const recorded = recorder({
+    clips: [a, odd],
+    pick: { outcome: "selected", clips: [a, odd] },
+  });
+  const io: MergeCommandIo = {
+    ...recorded.io,
+    resolveMismatch: async () => {
+      throw new Error("the terminal went away");
+    },
+  };
+
+  assert.equal(await runMerge(FOLDER, io), 1);
+  assert.match(recorded.err.join(""), /the terminal went away/);
+  assert.deepEqual(recorded.confirmed, [], "no name should have been reserved");
   wroteNothing(recorded);
 });
 

@@ -60,13 +60,28 @@ const CONCAT_LIST_FILENAME = "concat.txt";
 /** The words an interrupted merge is reported with. */
 export const INTERRUPTED_MESSAGE = "Merge stopped — nothing was written.";
 
-/** The signals that end a merge early. */
-const INTERRUPT_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+/**
+ * The signals that end a merge early. `SIGHUP` is here because closing the
+ * terminal or dropping an SSH session is the one interrupt the user never sees
+ * the result of: without it the run dies holding a dot-prefixed, possibly
+ * multi-gigabyte `.part` file Finder does not show, and an orphaned placeholder.
+ */
+const INTERRUPT_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export type InterruptSignal = (typeof INTERRUPT_SIGNALS)[number];
 
 /** How much of ffmpeg's stderr is kept for the error message. */
 const MAX_STDERR_TAIL = 8 * 1024;
+
+/**
+ * How long a stopped ffmpeg is given to close its files before it is killed
+ * outright. Registering a SIGINT listener suppresses node's own termination, so
+ * without this escalation an ffmpeg wedged on an unplugged SD card — venera's
+ * normal input medium — takes ctrl-c away from the user entirely and the run
+ * hangs. Nothing is lost by killing: the temp file is removed on the interrupt
+ * path either way.
+ */
+const KILL_GRACE_MS = 5_000;
 
 /** Anything the merge could not finish. `interrupted` distinguishes ctrl-c. */
 export class MergeError extends Error {
@@ -550,9 +565,18 @@ export const spawnFfmpeg: FfmpegSpawner = (args, handlers) => {
     stderr = keepTail(stderr + chunk);
   });
 
+  /** Armed by the first `stop()`, disarmed however the process ends. */
+  let escalation: ReturnType<typeof setTimeout> | undefined;
+  const disarm = (): void => {
+    if (escalation === undefined) return;
+    clearTimeout(escalation);
+    escalation = undefined;
+  };
+
   const completed = new Promise<FfmpegExit>((resolve) => {
     // Whichever arrives first wins; a promise settles once.
     child.once("error", (error: Error) => {
+      disarm();
       resolve({
         status: null,
         signal: null,
@@ -560,16 +584,26 @@ export const spawnFfmpeg: FfmpegSpawner = (args, handlers) => {
       });
     });
     child.once("close", (status, signal) => {
+      disarm();
       resolve({ status, signal, stderr });
     });
   });
 
   return {
     completed,
-    // SIGTERM rather than SIGKILL: ffmpeg closes its files on the way out, and
-    // the temporary output is removed either way.
+    // SIGTERM first: ffmpeg closes its files on the way out. But a process
+    // blocked in the kernel on unreachable storage never reads it, so the grace
+    // timer escalates to a signal it cannot ignore.
     stop: () => {
       child.kill("SIGTERM");
+
+      // Repeated ctrl-c must not keep pushing the deadline back.
+      if (escalation !== undefined) return;
+      escalation = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, KILL_GRACE_MS);
+      // Never the reason the process stays alive after the merge has finished.
+      escalation.unref();
     },
   };
 };

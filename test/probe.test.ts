@@ -8,8 +8,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  createFfprobeRunner,
   parseProbeOutput,
   probeClip,
+  PROBE_TIMEOUT_MS,
+  timedOutMessage,
   VENERA_OUTPUT_TAG,
   VENERA_OUTPUT_TAG_VALUE,
   type ProbeRunner,
@@ -96,6 +99,24 @@ test("a clip with no audio stream parses with absent audio fields", async () => 
   assert.equal(clip.sampleRate, undefined);
   assert.equal(clip.channelLayout, undefined);
   assert.ok(!("audioCodec" in clip));
+});
+
+test("video fields ffprobe did not report are absent, not filled with a sentinel", () => {
+  const sparse = JSON.stringify({
+    streams: [{ codec_type: "video", width: 1920, height: 1080 }],
+    format: { duration: "1.000000" },
+  });
+
+  const clip = parseProbeOutput("/clips/sparse.mov", sparse);
+
+  assert.equal(clip.unreadable, false);
+  assert.ok(clip.unreadable === false);
+  // Present-and-undefined would still hash equal to another clip's absence, so
+  // the keys must be missing outright.
+  assert.equal("videoCodec" in clip, false);
+  assert.equal("pixelFormat" in clip, false);
+  assert.equal("frameRate" in clip, false);
+  assert.equal("averageFrameRate" in clip, false);
 });
 
 test("a missing stream duration falls back to the container duration", async () => {
@@ -252,6 +273,39 @@ test("the scan does not abort when one file fails to probe", async () => {
       clips.map((clip) => clip.unreadable),
       [false, true, false],
     );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("the real probe has a deadline, so a stalled read cannot wedge the scan", () => {
+  // The value itself is the guard: without one, `execFile` waits forever.
+  assert.ok(Number.isFinite(PROBE_TIMEOUT_MS) && PROBE_TIMEOUT_MS > 0);
+  assert.match(timedOutMessage(PROBE_TIMEOUT_MS), /30s/);
+});
+
+test("integration: a read that never returns becomes an unreadable clip, not a hang", async (t) => {
+  if (findMissingBinaries().length > 0) {
+    t.skip("ffmpeg and ffprobe are not both on PATH");
+    return;
+  }
+
+  const folder = await mkdtemp(path.join(tmpdir(), "venera-probe-"));
+  // A fifo with no writer blocks the reader indefinitely — the same shape as a
+  // sleeping external drive or a pulled SD card, without needing either.
+  const stalled = path.join(folder, "stalled.mov");
+
+  try {
+    await execFileAsync("mkfifo", [stalled]);
+
+    const started = Date.now();
+    const clip = await probeClip(stalled, createFfprobeRunner(250));
+    const elapsed = Date.now() - started;
+
+    assert.equal(clip.unreadable, true);
+    assert.ok(clip.unreadable === true);
+    assert.equal(clip.reason, timedOutMessage(250));
+    assert.ok(elapsed < 10_000, `the probe took ${elapsed}ms, so nothing cut it short`);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
