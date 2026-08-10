@@ -19,6 +19,7 @@ import {
   reserveOutputPath,
   type NamingFs,
 } from "./naming.ts";
+import { INDENT } from "./mismatch.ts";
 import { createConfirmPrompt, createTextPrompt } from "./prompt.ts";
 
 import type { ConfirmPrompt, TextPrompt } from "./prompt.ts";
@@ -29,8 +30,6 @@ export const CONFIRM_HEADING = "Merging, in the order you ticked them:";
 export const DESTINATION_HEADING = "Into:";
 export const NAME_QUESTION = "Name for the merged file";
 
-/** Indents a clip line under its heading, as the mismatch report does. */
-const INDENT = "  ";
 
 /** How the plan is shown, how the two questions are asked, and where files live. */
 export interface ConfirmIo {

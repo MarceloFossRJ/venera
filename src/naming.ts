@@ -15,6 +15,7 @@
 
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { describeError } from "./errors.ts";
 
 import type { ReadableClip } from "./types.ts";
 
@@ -163,6 +164,3 @@ function isErrnoCode(error: unknown, code: string): boolean {
   );
 }
 
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

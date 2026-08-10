@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 
 import { ROTATIONS, type ClipInfo, type Rotation } from "./types.ts";
+import { describeError } from "./errors.ts";
 
 import type { ExecFileException } from "node:child_process";
 
@@ -169,10 +170,6 @@ function toNumber(value: string | undefined): number | undefined {
 function lastLine(text: string): string | undefined {
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
   return lines.at(-1);
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The subset of `ffprobe -show_streams -show_format` output venera reads. */

@@ -20,6 +20,7 @@ import { resolveMismatch } from "../mismatch.ts";
 import { pickClips } from "../picker.ts";
 import { EMPTY_LIST_MESSAGE } from "../picker-render.ts";
 import { scanClips } from "../scan.ts";
+import { describeError } from "../errors.ts";
 
 import type { IncompatibleReport } from "../compat.ts";
 import type { ConfirmResult } from "../confirm.ts";
@@ -152,10 +153,6 @@ async function settleSelection(
 function fail(io: MergeCommandIo, message: string): number {
   io.err(`venera: ${message}\n`);
   return FAILURE_EXIT_CODE;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 const terminalIo: MergeCommandIo = {

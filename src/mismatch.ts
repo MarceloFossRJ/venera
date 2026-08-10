@@ -25,7 +25,7 @@ export const OFFER_HEADING = "Would merge, in the order you ticked them:";
 export const WARNINGS_HEADING = "Uneven frame rates — these may not merge smoothly:";
 
 /** Indents a clip line under its heading. */
-const INDENT = "  ";
+export const INDENT = "  ";
 /** Separates the properties one clip differs on. */
 const PROPERTY_SEPARATOR = "; ";
 

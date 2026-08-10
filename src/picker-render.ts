@@ -8,6 +8,7 @@
  */
 
 import type { ClipInfo, ReadableClip } from "./types.ts";
+import { formatClock } from "./format.ts";
 
 /** The words the picker is rendered with, so every caller says the same ones. */
 export const PICKER_TITLE = "Pick clips to merge — they merge in the order you tick them";
@@ -173,13 +174,7 @@ export function formatDuration(seconds: number | undefined): string {
     return UNKNOWN_DURATION;
   }
 
-  const total = Math.round(seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const rest = String(total % 60).padStart(2, "0");
-
-  if (hours === 0) return `${minutes}:${rest}`;
-  return `${hours}:${String(minutes).padStart(2, "0")}:${rest}`;
+  return formatClock(Math.round(seconds));
 }
 
 /**

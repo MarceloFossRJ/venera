@@ -41,6 +41,8 @@ import path from "node:path";
 
 import { nodeNamingFs, releaseOutputPath, type NamingFs } from "./naming.ts";
 import { VENERA_OUTPUT_TAG, VENERA_OUTPUT_TAG_VALUE } from "./probe.ts";
+import { describeError } from "./errors.ts";
+import { formatClock } from "./format.ts";
 
 import type { ReadableClip } from "./types.ts";
 
@@ -237,7 +239,7 @@ async function ignoreFailure(work: Promise<unknown>): Promise<void> {
 
 function asMergeError(error: unknown): MergeError {
   if (error instanceof MergeError) return error;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = describeError(error);
   return new MergeError(`The merge could not finish: ${message}`, { cause: error });
 }
 
@@ -500,13 +502,7 @@ export function formatProgress(progress: MergeProgress): string {
 
 /** `0:07`, or `1:02:03` once there is an hour to show. */
 export function formatSeconds(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const rest = String(whole % 60).padStart(2, "0");
-
-  if (hours === 0) return `${minutes}:${rest}`;
-  return `${hours}:${String(minutes).padStart(2, "0")}:${rest}`;
+  return formatClock(Math.max(0, Math.floor(seconds)));
 }
 
 /** Where a progress line is drawn, and whether redrawing in place works. */
