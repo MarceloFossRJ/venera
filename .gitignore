@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 
 # JetBrains IDE
 .idea/
+
+# Node
+node_modules/
+dist/
