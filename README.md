@@ -187,7 +187,7 @@ frame rates, NTSC fractional rates.
 There is no linter. `npm run typecheck` is the static gate, and `tsconfig.json` is strict enough
 to carry the weight (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and friends).
 
-Code comments reference requirement and decision IDs (`R1`–`R16`, `KTD1`–`KTD5`) defined in
+Code comments reference requirement and decision IDs (`R1`–`R16`, `KTD1`–`KTD11`) defined in
 [`docs/plans/2026-08-10-001-feat-merge-mov-clips-plan.md`](docs/plans/2026-08-10-001-feat-merge-mov-clips-plan.md).
 
 ## Contributing

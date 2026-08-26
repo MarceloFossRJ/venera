@@ -112,7 +112,7 @@ no audio, variable frame rate, NTSC fractional rates).
 
 Every `src/` module opens with a doc comment saying what it owns and *why it is shaped that way* —
 keep that up when adding modules. Comments cite requirement and decision IDs (`R1`–`R16`,
-`KTD1`–`KTD6`) defined in `docs/plans/2026-08-10-001-feat-merge-mov-clips-plan.md`; check that file
+`KTD1`–`KTD11`) defined in `docs/plans/2026-08-10-001-feat-merge-mov-clips-plan.md`; check that file
 before changing behavior a comment marks with an ID.
 
 Commits follow Conventional Commits with a lowercase subject describing the value, not the
