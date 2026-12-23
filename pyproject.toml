@@ -1,0 +1,28 @@
+[project]
+name = "venera"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Marcelo Foss de Oliveira", email = "marcelo.foss.rj@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "textual>=8.2.8",
+    "textual-dev>=1.8.0",
+]
+
+[project.scripts]
+venera = "venera:main"
+
+[build-system]
+requires = ["uv_build>=0.13.16,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-textual-snapshot>=1.0.0",
+    "ruff>=0.17.8",
+]
+
