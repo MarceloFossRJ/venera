@@ -8,6 +8,12 @@ import pytest
 
 import venera.media_transform as mod
 
+HEIGHTS: dict[str, int] = {
+    1080:1920,
+    720:1280,
+    540:960,
+}
+
 @pytest.fixture
 def capture_ffmpeg(monkeypatch: pytest.MonkeyPatch):
     """Intercept subprocess.run, verify the concat list file while it exists, and record calls."""
@@ -33,8 +39,7 @@ def capture_ffmpeg(monkeypatch: pytest.MonkeyPatch):
     return calls
 
 
-# --- collect_inputs ---
-
+# Test collect_inputs
 
 def test_collect_inputs_preserves_explicit_file_order(tmp_path: Path) -> None:
     b = tmp_path / "b.mov"
@@ -152,6 +157,8 @@ def test_mov_transform_source_uses_stream_copy_and_creates_parent_dir(
 @pytest.mark.parametrize("resolution,expected_height", [
     ("1080p", 1080),
     ("720p", 720),
+    ("4K", 2160),
+    ("540p", 540),
 ])
 def test_mov_transform_resizes_with_crf_and_preset(
     tmp_path: Path,
@@ -270,84 +277,65 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
     assert out.exists()
     assert out.stat().st_size > 0
 
-# Verify output resolution
+
+# --- Verify output resolution ---
 
 @pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
     reason="ffmpeg or ffprobe not installed",
 )
-def test_merge_mov_real_ffmpeg_resize(tmp_path: Path) -> None:
+def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
     """Extend the real-ffmpeg pytest test in test_merge_mov.py to verify output resolution and audio streams using ffprobe."""
 
-    src = tmp_path / "src.mov"
-    out = tmp_path / "out_720p.mov"
+    src_resolution = 2160
+    src_width = 3840
 
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=10:duration=0.5",
-            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            str(src),
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    for out_resolution, out_width in HEIGHTS.items():
+        src = tmp_path / "src.mov"
+        out = tmp_path / f"out_{out_resolution}p.mov"
 
-    mod.mov_transform([src, src], out, resolution="720p", crf=28, preset="ultrafast")
-
-    assert out.exists()
-    assert out.stat().st_size > 0
-
-    probe = subprocess.run(
-        [
-            "ffprobe",
-            "-v", "error",
-            "-show_streams",
-            "-of", "json",
-            str(out),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    streams = json.loads(probe.stdout)["streams"]
-
-    video_streams = [s for s in streams if s.get("codec_type") == "video"]
-    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
-
-    assert len(video_streams) == 1
-    assert video_streams[0]["width"] == 1280
-    assert video_streams[0]["height"] == 720
-    assert video_streams[0]["codec_name"] == "h264"
-
-    assert len(audio_streams) == 1
-    assert audio_streams[0]["codec_name"] == "aac"
-    assert int(audio_streams[0]["channels"]) >= 1
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-f", "lavfi", "-i", f"testsrc=size={src_width}x{src_resolution}:rate=10:duration=0.5",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                str(src),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
-def test_mov_transform_merge_files_no_resize():
-    pass
+        mod.mov_transform([src, src], out, resolution=f"{out_resolution}p", crf=28, preset="ultrafast")
+        print(f"QQQQQQQQQQQQQQQQQQQ {out_resolution}")
+        assert out.exists()
+        assert out.stat().st_size > 0
 
-def test_mov_transform_merge_files_resize_1080():
-    pass
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v", "error",
+                "-show_streams",
+                "-of", "json",
+                str(out),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        streams = json.loads(probe.stdout)["streams"]
 
-def test_mov_transform_merge_files_resize_720():
-    pass
+        video_streams = [s for s in streams if s.get("codec_type") == "video"]
+        audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
 
-def test_mov_transform_merge_files_resize_540():
-    pass
+        assert len(video_streams) == 1
+        assert video_streams[0]["width"] == out_width
+        assert video_streams[0]["height"] == out_resolution
+        assert video_streams[0]["codec_name"] == "h264"
 
-def test_mov_transform_resize_720_no_merge():
-    pass
-
-def test_mov_transform_resize_1080_no_merge():
-    pass
-
-def test_mov_transform_no_files():
-    pass
-
-def test_mov_transform():
-    pass
+        assert len(audio_streams) == 1
+        assert audio_streams[0]["codec_name"] == "aac"
+        assert int(audio_streams[0]["channels"]) >= 1

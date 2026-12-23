@@ -4,13 +4,13 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-TargetRes = Literal["source", "1080p", "720p"]
+TargetRes = Literal["source", "1080p", "720p", "4K", "540p"]
 
 HEIGHTS: dict[str, int] = {
     "1080p": 1080,
     "720p": 720,
     "4K": 2160,
-    "540": 540,
+    "540p": 540,
 }
 
 def mov_transform(
@@ -83,7 +83,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "-r", "--resolution",
-        choices=["source", "1080p", "720p"],
+        choices=["source", "1080p", "720p", "4K", "540"],
         default="source",
         help="Target resolution: source (lossless copy), 1080p, or 720p (default: source).",
     )
