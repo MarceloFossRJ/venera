@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -268,6 +269,63 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
 
     assert out.exists()
     assert out.stat().st_size > 0
+
+# Verify output resolution
+
+@pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg or ffprobe not installed",
+)
+def test_merge_mov_real_ffmpeg_resize(tmp_path: Path) -> None:
+    """Extend the real-ffmpeg pytest test in test_merge_mov.py to verify output resolution and audio streams using ffprobe."""
+
+    src = tmp_path / "src.mov"
+    out = tmp_path / "out_720p.mov"
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=10:duration=0.5",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            str(src),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    mod.mov_transform([src, src], out, resolution="720p", crf=28, preset="ultrafast")
+
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+    probe = subprocess.run(
+        [
+            "ffprobe",
+            "-v", "error",
+            "-show_streams",
+            "-of", "json",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    streams = json.loads(probe.stdout)["streams"]
+
+    video_streams = [s for s in streams if s.get("codec_type") == "video"]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+
+    assert len(video_streams) == 1
+    assert video_streams[0]["width"] == 1280
+    assert video_streams[0]["height"] == 720
+    assert video_streams[0]["codec_name"] == "h264"
+
+    assert len(audio_streams) == 1
+    assert audio_streams[0]["codec_name"] == "aac"
+    assert int(audio_streams[0]["channels"]) >= 1
 
 
 def test_mov_transform_merge_files_no_resize():
