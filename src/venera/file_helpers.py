@@ -22,7 +22,7 @@ def is_media_file(file_name: str) -> bool:
 
 
 # Get current dir
-def get_current_path(folder: str | None):
+def get_current_path(folder: str = None):
     if folder is None:
         folder = os.getcwd()
 
@@ -34,7 +34,7 @@ def get_current_path(folder: str | None):
 
 
 # Get File list
-def get_file_list(folder: str | None) -> list[Path]:
+def get_file_list(folder: str = None) -> list[Path]:
     basepath = get_current_path(folder)
     files_in_path = [
         item
@@ -45,7 +45,7 @@ def get_file_list(folder: str | None) -> list[Path]:
 
 
 # Generate a flie list object with a hash as unique id
-def get_file_list_id(folder: str | None) -> list[MediaFile]:
+def get_file_list_id(folder: str = None) -> list[MediaFile]:
     basepath = get_current_path(folder)
     files_in_path = (
         MediaFile(item.name, hash(item.name), basepath, item)

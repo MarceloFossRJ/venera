@@ -1,0 +1,86 @@
+Screen {
+    align: center middle;
+}
+
+Column {
+    height: 1fr;
+    width: 80;
+    margin: 0 2;
+}
+
+SelectionList {
+    padding: 1;
+    border: solid $accent;
+    width: 100%;
+    height: 100%;
+}
+
+DataTable {
+    padding: 1;
+    border: solid $accent;
+    width: 100%;
+    height: 100%;
+}
+
+#lower-horizontal {
+    height: 25%;
+}
+
+Actions {
+    padding: 1;
+    height: 100%;
+    width: 40%;
+    border: solid $accent;
+}
+#actions-vertical {
+    padding: 1;
+    height: 100%;
+    width: 100%;
+}
+
+Parameters {
+    padding: 0;
+    height: 100%;
+    width: 60%;
+    border: solid $accent;
+}
+
+Input {
+    padding: 0;
+    border: #BDB76B;
+}
+Select {
+    padding: 0;
+    margin: 0;
+}
+
+
+FolderPicker {
+        align: center middle;
+    }
+#picker-dialog {
+    width: 60%;
+    height: 80%;
+    padding: 1 1;
+    border: solid $accent;
+    background: $surface;
+}
+#picker-header {
+    height: auto;
+    align: left middle;
+}
+#picker-label {
+    width: 1fr;
+}
+#folder-tree {
+    height: 1fr;
+    margin: 1 0;
+    border: solid $primary;
+}
+#picker-buttons {
+    height: auto;
+    align: right middle;
+}
+#picker-buttons Button {
+    margin-left: 1;
+}
