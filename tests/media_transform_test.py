@@ -254,7 +254,7 @@ def test_main_end_to_end_with_mocked_ffmpeg(
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
-def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
+def test_mov_transform_real_ffmpeg_no_resize(tmp_path: Path) -> None:
     src = tmp_path / "src.mov"
     out = tmp_path / "out_720p.mov"
 
@@ -310,7 +310,7 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
 
 
         mod.mov_transform([src, src], out, resolution=f"{out_resolution}p", crf=28, preset="ultrafast")
-        print(f"QQQQQQQQQQQQQQQQQQQ {out_resolution}")
+
         assert out.exists()
         assert out.stat().st_size > 0
 
