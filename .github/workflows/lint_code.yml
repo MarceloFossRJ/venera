@@ -1,0 +1,17 @@
+name: Lint Code
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Install dev dependencies
+        run: uv sync --dev --frozen
+      - name: Run Ruff
+        run: uv run ruff check .
