@@ -22,6 +22,7 @@ class VeneraApp(App[None]):
         super().__init__()
         self.current_path = get_current_path()
         self.source_files_list = list(get_file_list_id(self.current_path))
+        logger.debug("New VENERA session starting!")
 
     BINDINGS = [("q", "quit", "Quit")]
     CSS_PATH = "venera.tcss"
@@ -61,11 +62,12 @@ class VeneraApp(App[None]):
         def on_folder_chosen(folder: Path | None) -> None:
             if folder is not None:
                 self.current_path = folder
-                # Refresh your source file list / UI here
-                self.source_files_list = list(get_file_list_id(self.current_path))
+                self.source_files_list = list(get_file_list_id(folder))
+                self.query_one(Source).set_files(self.source_files_list)
+                self.update_selected_view()  # clear the table explicitly
+                logger.debug("[FOLDER SELECT]: New folder selected: %s", folder)
 
         self.push_screen(FolderPicker(self.current_path), on_folder_chosen)
-        # logger.debug("Populating source list with %d files", len(self.source_file_list))
 
 
 def main() -> None:

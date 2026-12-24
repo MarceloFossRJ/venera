@@ -29,8 +29,8 @@ async def test_source_populates_selection_list() -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
 
-        selection_list = app.query_one("#source_list", SelectionList)
-        assert selection_list.border_title == "Source dir"
+        selection_list = app.query_one("#source_file_component", SelectionList)
+        assert selection_list.border_title == "Source folder"
         assert selection_list.option_count == 2
         assert selection_list.get_option_at_index(0).value == "1"
         assert selection_list.get_option_at_index(1).value == "2"

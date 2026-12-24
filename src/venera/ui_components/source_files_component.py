@@ -18,10 +18,19 @@ class Source(VerticalScroll):
             id="source_file_component",
         )
 
+    def set_files(self, files) -> None:
+        self.source_file_list = files
+        self._populate()
+
+    def _populate(self) -> None:
+        selection_list = self.query_one(SelectionList)
+        selection_list.clear_options()
+        selection_list.add_options(
+            Selection(f"{f.name:_<50} {f.size_kbytes}Kb", f.id)
+            for f in self.source_file_list
+        )
+
     def on_mount(self) -> None:
         # get file file list from the current dir: the default approach
         self.query_one(SelectionList).border_title = "Source folder"
-        for file in self.source_file_list:
-            self.query_one(SelectionList).add_option(
-                Selection(f"{file.name:_<50} {file.size_kbytes}Kb", file.id)
-            )
+        self._populate()

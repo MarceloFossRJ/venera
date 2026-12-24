@@ -21,7 +21,7 @@ async def test_selected_mounts_datatable_with_columns_and_zebra_stripes() -> Non
         assert table.zebra_stripes is True
         assert table.row_count == 0
         labels = [str(col.label) for col in table.columns.values()]
-        assert labels == ["file name", "file size"]
+        assert labels == ["File name", "File size"]
 
 
 async def test_selected_datatable_accepts_rows() -> None:
@@ -52,4 +52,4 @@ async def test_selected_datatable_clear_resets_rows_but_keeps_columns() -> None:
 
         assert table.row_count == 0
         labels = [str(col.label) for col in table.columns.values()]
-        assert labels == ["file name", "file size"]
+        assert labels == ["File name", "File size"]

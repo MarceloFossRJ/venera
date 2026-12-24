@@ -96,11 +96,11 @@ async def test_folder_picker_cancel_dismisses_with_none(tmp_path: Path) -> None:
     async with app.run_test(size=(160, 35)) as pilot:
         await pilot.pause()
 
-        await pilot.click("#cancel")
+        await pilot.click("#bt-cancel-folder-select")
         await pilot.pause()
 
         assert not isinstance(app.screen, FolderPicker)
-        assert len(app.screen.query("#cancel")) == 0
+        assert len(app.screen.query("#bt-cancel-folder-select")) == 0
 
     assert app.dismissed is True
     assert app.result is None
@@ -147,7 +147,7 @@ async def test_folder_picker_real_tree_node_selection_and_select_dismissal(
         label = screen.query_one("#picker-label", Label)
         assert f"Selected: {target_dir.resolve()}" in str(label.content)
 
-        await pilot.click("#select")
+        await pilot.click("#bt-folder-select")
         await pilot.pause()
 
         assert not isinstance(app.screen, FolderPicker)
@@ -167,7 +167,7 @@ async def test_folder_picker_select_dismisses_with_path(tmp_path: Path) -> None:
         screen = app.screen
         assert isinstance(screen, FolderPicker)
         screen.selected_path = target
-        await pilot.click("#select")
+        await pilot.click("#bt-folder-select")
         await pilot.pause()
 
     assert app.dismissed is True

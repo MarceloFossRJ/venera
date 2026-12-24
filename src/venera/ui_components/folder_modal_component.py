@@ -27,8 +27,8 @@ class FolderPicker(ModalScreen[Path | None]):
                 yield Button("↑ Parent (..)", id="go-up")
             yield FoldersOnlyTree(self.selected_path, id="folder-tree")
             with Horizontal(id="picker-buttons"):
-                yield Button("Cancel", id="cancel")
-                yield Button("Select", variant="primary", id="select")
+                yield Button("Cancel", id="bt-cancel-folder-select")
+                yield Button("Select", variant="primary", id="bt-folder-select")
 
     def on_directory_tree_directory_selected(
         self, event: DirectoryTree.DirectorySelected
@@ -43,7 +43,7 @@ class FolderPicker(ModalScreen[Path | None]):
             tree.path = parent
             self.selected_path = parent
             self.query_one("#picker-label", Label).update(f"Selected: {parent}")
-        elif event.button.id == "select":
+        elif event.button.id == "bt-folder-select":
             self.dismiss(self.selected_path)
         else:
             self.dismiss(None)
