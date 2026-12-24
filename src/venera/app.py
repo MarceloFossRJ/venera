@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 class VeneraApp(App[None]):
     def __init__(self):
         super().__init__()
-        self.current_path = get_current_path()
-        self.source_files_list = list(get_file_list_id(self.current_path))
+        self.source_folder = get_current_path()
+        self.source_files_list = list(get_file_list_id(self.source_folder))
         logger.debug("New VENERA session starting!")
 
     BINDINGS = [("q", "quit", "Quit")]
@@ -31,7 +31,7 @@ class VeneraApp(App[None]):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         with HorizontalScroll():
-            yield Source(self.source_files_list)
+            yield Source(self.source_files_list, self.source_folder)
             yield Selected()
         with Horizontal(id="lower-horizontal"):
             yield Actions()
@@ -61,13 +61,13 @@ class VeneraApp(App[None]):
     def open_folder_picker(self) -> None:
         def on_folder_chosen(folder: Path | None) -> None:
             if folder is not None:
-                self.current_path = folder
+                self.source_folder = folder
                 self.source_files_list = list(get_file_list_id(folder))
                 self.query_one(Source).set_files(self.source_files_list)
                 self.update_selected_view()  # clear the table explicitly
                 logger.debug("[FOLDER SELECT]: New folder selected: %s", folder)
 
-        self.push_screen(FolderPicker(self.current_path), on_folder_chosen)
+        self.push_screen(FolderPicker(self.source_folder), on_folder_chosen)
 
 
 def main() -> None:
