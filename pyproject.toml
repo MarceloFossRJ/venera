@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-venera = "venera:main"
+venera = "venera.app:main"
 
 [build-system]
 requires = ["uv_build>=0.13.16,<0.14.0"]
@@ -23,6 +23,7 @@ build-backend = "uv_build"
 dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-textual-snapshot>=1.0.0",
     "ruff>=0.17.8",
 ]
@@ -33,3 +34,9 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+filterwarnings = [
+    "ignore:coroutine 'DirectoryTree.watch_path' was never awaited:RuntimeWarning",
+]
