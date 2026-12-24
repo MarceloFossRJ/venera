@@ -1,8 +1,11 @@
 import argparse
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 TargetRes = Literal["source", "1080p", "720p", "4K", "540p"]
 
