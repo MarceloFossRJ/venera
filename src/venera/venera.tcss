@@ -21,6 +21,16 @@ DataTable {
     width: 100%;
     height: 100%;
 }
+DataTable > .datatable--header {
+    background: #1e293b;
+    color: gold;
+    text-style: bold;
+}
+
+DataTable > .datatable--header-cursor {
+    background: #0f172a;
+    color: #f8fafc;
+}
 
 #lower-horizontal {
     height: 25%;
@@ -29,10 +39,10 @@ DataTable {
 Actions {
     padding: 1;
     height: 100%;
-    width: 40%;
+    width: 100%;
     border: solid $accent;
 }
-#actions-vertical {
+#actions-buttons {
     padding: 1;
     height: 100%;
     width: 100%;

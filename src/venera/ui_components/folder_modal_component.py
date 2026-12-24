@@ -9,8 +9,6 @@ from textual.widgets import Button, DirectoryTree, Label
 
 logger = logging.getLogger(__name__)
 
-NUM_BOXES = 2
-
 
 class FoldersOnlyTree(DirectoryTree):
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:

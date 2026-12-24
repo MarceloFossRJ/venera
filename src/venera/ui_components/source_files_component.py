@@ -15,12 +15,12 @@ class Source(VerticalScroll):
 
     def compose(self) -> ComposeResult:
         yield SelectionList[str](
-            id="source_list",
+            id="source_file_component",
         )
 
     def on_mount(self) -> None:
         # get file file list from the current dir: the default approach
-        self.query_one(SelectionList).border_title = "Source dir"
+        self.query_one(SelectionList).border_title = "Source folder"
         for file in self.source_file_list:
             self.query_one(SelectionList).add_option(
                 Selection(f"{file.name:_<50} {file.size_kbytes}Kb", file.id)

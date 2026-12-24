@@ -3,45 +3,18 @@ from pathlib import Path
 
 from textual import on
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
-from textual.widgets import Button, DataTable, Footer, Header, Input, Select
+from textual.containers import Horizontal, HorizontalScroll
+from textual.events import Mount
+from textual.widgets import Button, Footer, Header, SelectionList
 
 from venera.file_helpers import get_current_path, get_file_list_id
 from venera.logging_config import setup_logging
+from venera.ui_components.actions_component import Actions
 from venera.ui_components.folder_modal_component import FolderPicker
+from venera.ui_components.selected_files_component import Selected
 from venera.ui_components.source_files_component import Source
 
 logger = logging.getLogger(__name__)
-
-
-class Selected(VerticalScroll):
-    def compose(self) -> ComposeResult:
-        yield DataTable(id="selected_list_data_table")
-
-    def on_mount(self) -> None:
-        table = self.query_one("#selected_list_data_table")
-        table.zebra_stripes = True
-        table.add_columns("file name", "file size")
-
-
-class Actions(Vertical):
-    def compose(self) -> ComposeResult:
-        with Horizontal(id="actions-vertical"):
-            yield Button("Change Folder", id="change_folder_btn", variant="primary")
-            yield Button("Process", variant="primary", id="process_btn")
-
-
-class Parameters(Vertical):
-    def compose(self) -> ComposeResult:
-        yield Input(placeholder="Filename")
-        yield Select(
-            [("720p", "720p"), ("1080p", "1080p"), ("NoChange", "NoChange")],
-        )
-        # yield Input(placeholder="Resolution")
-
-    @on(Select.Changed)
-    def select_changed(self, event: Select.Changed) -> None:
-        self.title = str(event.value)
 
 
 class VeneraApp(App[None]):
@@ -61,8 +34,27 @@ class VeneraApp(App[None]):
             yield Selected()
         with Horizontal(id="lower-horizontal"):
             yield Actions()
-            yield Parameters()
         yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#source_file_component", SelectionList).focus()
+
+    # Populates the selected files table with the selected files in the source file component
+    @on(Mount)
+    @on(SelectionList.SelectedChanged)
+    def update_selected_view(self) -> None:
+        selected_files_id = self.query_one("#source_file_component").selected
+        selected_files = []
+        for file in self.source_files_list:
+            for item in selected_files_id:
+                if int(file.id) == int(item):
+                    selected_files.append((file.name, file.size_kbytes))
+
+        logging.info(f"selected_files: {selected_files}")
+        logging.info(f"selected_files_id: {selected_files_id}")
+        data_table = self.query_one("#selected_list_data_table")
+        data_table.clear()
+        data_table.add_rows(selected_files)
 
     @on(Button.Pressed, "#change_folder_btn")
     def open_folder_picker(self) -> None:
@@ -73,6 +65,7 @@ class VeneraApp(App[None]):
                 self.source_files_list = list(get_file_list_id(self.current_path))
 
         self.push_screen(FolderPicker(self.current_path), on_folder_chosen)
+        # logger.debug("Populating source list with %d files", len(self.source_file_list))
 
 
 def main() -> None:
