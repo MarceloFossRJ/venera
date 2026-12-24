@@ -5,20 +5,23 @@ from pathlib import Path
 
 mimetypes.init()
 
+
 # simple detection if it a file is a media one
-def is_media_file(file_name:str) -> bool:
+def is_media_file(file_name: str) -> bool:
     mime_start = mimetypes.guess_type(file_name)[0]
 
-    if not mime_start is None:
-        mime_start = mime_start.split('/')[0]
+    if mime_start is not None:
+        mime_start = mime_start.split("/")[0]
 
-        if mime_start in ['audio', 'video', 'image']:
+        if mime_start in ["audio", "video", "image"]:
             return True
     return False
 
+
 # Get current dir
-def get_current_path(folder:str | None):
-    if folder is None: folder = os.getcwd()
+def get_current_path(folder: str | None):
+    if folder is None:
+        folder = os.getcwd()
 
     folder = Path(folder)
     if folder.is_dir():
@@ -26,27 +29,31 @@ def get_current_path(folder:str | None):
     else:
         raise NotADirectoryError(f"{folder} is not a directory")
 
+
 # Get File list
-def get_file_list(folder:str | None) -> list[Path]:
+def get_file_list(folder: str | None) -> list[Path]:
     basepath = get_current_path(folder)
     files_in_path = [
-        item for item in basepath.iterdir() if item.is_file() #and is_media_file(entry)
+        item
+        for item in basepath.iterdir()
+        if item.is_file()  # and is_media_file(entry)
     ]
     return files_in_path
 
+
 # Generate a flie list object with a hash as unique id
-def get_file_list_id(folder:str | None) -> list[MediaFile]:
+def get_file_list_id(folder: str | None) -> list[MediaFile]:
     basepath = get_current_path(folder)
     files_in_path = (
-        MediaFile(
-            item.name,
-            hash(item.name),
-            basepath, item) for item in basepath.iterdir() if item.is_file() #and isMediaFile(entry)
+        MediaFile(item.name, hash(item.name), basepath, item)
+        for item in basepath.iterdir()
+        if item.is_file()  # and isMediaFile(entry)
     )
     return files_in_path
 
+
 class MediaFile:
-    def __init__(self, name:str, id:int, file_path:Path, file):
+    def __init__(self, name: str, id: int, file_path: Path, file):
         self.name = name
         self.id = id
         self.file = file
@@ -54,13 +61,14 @@ class MediaFile:
         file_metadata = get_file_metadata(file_path, file.name)
         self.size_kbytes = file_metadata["size_kbytes"]
 
+
 # get file metadata
-def get_file_metadata(base_dir:str, file_name:str) -> dict[str, str]:
+def get_file_metadata(base_dir: str, file_name: str) -> dict[str, str]:
     file_metadata = {}
-    base_file_with_path = Path(os.path.join(base_dir,file_name))
+    base_file_with_path = Path(os.path.join(base_dir, file_name))
     file_size_bytes = base_file_with_path.stat().st_size
     try:
-        file_metadata["size_kbytes"] = round_up((int(file_size_bytes)/1024), 2)
+        file_metadata["size_kbytes"] = round_up((int(file_size_bytes) / 1024), 2)
     except ValueError as err:
         return f"get_file_metadata: '{err}'"
     except TypeError as err:
@@ -68,9 +76,11 @@ def get_file_metadata(base_dir:str, file_name:str) -> dict[str, str]:
 
     return file_metadata
 
-def round_up(num:float, decimals: int=0) -> float:
+
+def round_up(num: float, decimals: int = 0) -> float:
     multiplier = 10**decimals
     return math.ceil(num * multiplier) / multiplier
+
 
 if __name__ == "__main__":
     path = get_current_path()
@@ -79,7 +89,7 @@ if __name__ == "__main__":
     raw_file_list = get_file_list(path)
     for file in raw_file_list:
         file_size = get_file_metadata(path, file.name)
-        print(f"{file.name} is {file_size["size_kbytes"]} bytes")
+        print(f"{file.name} is {file_size['size_kbytes']} bytes")
 
     print("----- getFileListId -----")
     raw_file_list_id = get_file_list_id(path)

@@ -9,10 +9,11 @@ import pytest
 import venera.media_transform as mod
 
 HEIGHTS: dict[str, int] = {
-    1080:1920,
-    720:1280,
-    540:960,
+    1080: 1920,
+    720: 1280,
+    540: 960,
 }
+
 
 @pytest.fixture
 def capture_ffmpeg(monkeypatch: pytest.MonkeyPatch):
@@ -21,18 +22,22 @@ def capture_ffmpeg(monkeypatch: pytest.MonkeyPatch):
 
     def fake_run(cmd: list[str], check: bool = False) -> MagicMock:
         list_path = Path(cmd[cmd.index("-i") + 1])
-        assert list_path.exists(), "Concat list file should exist during ffmpeg execution"
+        assert list_path.exists(), (
+            "Concat list file should exist during ffmpeg execution"
+        )
         list_content = list_path.read_text(encoding="utf-8")
 
         output_path = Path(cmd[-1])
         output_path.write_bytes(b"fake-mov-data")
 
-        calls.append({
-            "cmd": cmd,
-            "check": check,
-            "list_content": list_content,
-            "output_path": output_path,
-        })
+        calls.append(
+            {
+                "cmd": cmd,
+                "check": check,
+                "list_content": list_content,
+                "output_path": output_path,
+            }
+        )
         return MagicMock(returncode=0)
 
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
@@ -40,6 +45,7 @@ def capture_ffmpeg(monkeypatch: pytest.MonkeyPatch):
 
 
 # Test collect_inputs
+
 
 def test_collect_inputs_preserves_explicit_file_order(tmp_path: Path) -> None:
     b = tmp_path / "b.mov"
@@ -92,10 +98,14 @@ def test_parse_args_custom_options(monkeypatch: pytest.MonkeyPatch) -> None:
         [
             "mov_transform.py",
             "clips/",
-            "-o", "out/final.mov",
-            "--resolution", "720p",
-            "--crf", "22",
-            "--preset", "fast",
+            "-o",
+            "out/final.mov",
+            "--resolution",
+            "720p",
+            "--crf",
+            "22",
+            "--preset",
+            "fast",
         ],
     )
     args = mod.parse_args()
@@ -107,11 +117,14 @@ def test_parse_args_custom_options(monkeypatch: pytest.MonkeyPatch) -> None:
     assert args.preset == "fast"
 
 
-@pytest.mark.parametrize("bad_args", [
-    ["mov_transform.py", "a.mov", "--resolution", "4k"],
-    ["mov_transform.py", "a.mov", "--preset", "turbo"],
-    ["mov_transform.py", "a.mov", "--crf", "not-an-int"],
-])
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        ["mov_transform.py", "a.mov", "--resolution", "4k"],
+        ["mov_transform.py", "a.mov", "--preset", "turbo"],
+        ["mov_transform.py", "a.mov", "--crf", "not-an-int"],
+    ],
+)
 def test_parse_args_rejects_invalid_values(
     monkeypatch: pytest.MonkeyPatch,
     bad_args: list[str],
@@ -154,12 +167,15 @@ def test_mov_transform_source_uses_stream_copy_and_creates_parent_dir(
     assert f"file '{clip2.resolve().as_posix()}'" in call["list_content"]
 
 
-@pytest.mark.parametrize("resolution,expected_height", [
-    ("1080p", 1080),
-    ("720p", 720),
-    ("4K", 2160),
-    ("540p", 540),
-])
+@pytest.mark.parametrize(
+    "resolution,expected_height",
+    [
+        ("1080p", 1080),
+        ("720p", 720),
+        ("4K", 2160),
+        ("540p", 540),
+    ],
+)
 def test_mov_transform_resizes_with_crf_and_preset(
     tmp_path: Path,
     capture_ffmpeg: list[dict],
@@ -174,7 +190,10 @@ def test_mov_transform_resizes_with_crf_and_preset(
 
     cmd = capture_ffmpeg[0]["cmd"]
     vf = cmd[cmd.index("-vf") + 1]
-    assert f"scale=-2:{expected_height}:force_original_aspect_ratio=decrease,setsar=1" == vf
+    assert (
+        f"scale=-2:{expected_height}:force_original_aspect_ratio=decrease,setsar=1"
+        == vf
+    )
     assert cmd[cmd.index("-c:v") + 1] == "libx264"
     assert cmd[cmd.index("-crf") + 1] == "21"
     assert cmd[cmd.index("-preset") + 1] == "slow"
@@ -226,7 +245,9 @@ def test_main_rejects_out_of_range_crf(
     monkeypatch: pytest.MonkeyPatch,
     bad_crf: int,
 ) -> None:
-    monkeypatch.setattr("sys.argv", ["mov_transform.py", "a.mov", "--crf", str(bad_crf)])
+    monkeypatch.setattr(
+        "sys.argv", ["mov_transform.py", "a.mov", "--crf", str(bad_crf)]
+    )
     with pytest.raises(SystemExit, match="--crf must be between 0 and 51"):
         mod.main()
 
@@ -260,11 +281,22 @@ def test_mov_transform_real_ffmpeg_no_resize(tmp_path: Path) -> None:
 
     subprocess.run(
         [
-            "ffmpeg", "-y",
-            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=10:duration=0.5",
-            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=1280x720:rate=10:duration=0.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
             str(src),
         ],
         check=True,
@@ -279,6 +311,7 @@ def test_mov_transform_real_ffmpeg_no_resize(tmp_path: Path) -> None:
 
 
 # --- Verify output resolution ---
+
 
 @pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -296,11 +329,22 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
 
         subprocess.run(
             [
-                "ffmpeg", "-y",
-                "-f", "lavfi", "-i", f"testsrc=size={src_width}x{src_resolution}:rate=10:duration=0.5",
-                "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-c:a", "aac",
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc=size={src_width}x{src_resolution}:rate=10:duration=0.5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.5",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
                 str(src),
             ],
             check=True,
@@ -308,8 +352,9 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
             stderr=subprocess.DEVNULL,
         )
 
-
-        mod.mov_transform([src, src], out, resolution=f"{out_resolution}p", crf=28, preset="ultrafast")
+        mod.mov_transform(
+            [src, src], out, resolution=f"{out_resolution}p", crf=28, preset="ultrafast"
+        )
 
         assert out.exists()
         assert out.stat().st_size > 0
@@ -317,9 +362,11 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
         probe = subprocess.run(
             [
                 "ffprobe",
-                "-v", "error",
+                "-v",
+                "error",
                 "-show_streams",
-                "-of", "json",
+                "-of",
+                "json",
                 str(out),
             ],
             check=True,
