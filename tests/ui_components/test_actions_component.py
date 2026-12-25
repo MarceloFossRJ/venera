@@ -1,5 +1,5 @@
 from textual.app import App, ComposeResult
-from textual.widgets import Button, Input, Label, RadioButton, RadioSet
+from textual.widgets import Button, Input, Label, ProgressBar, RadioButton, RadioSet
 
 from venera.ui_components.actions_component import Actions
 
@@ -23,7 +23,7 @@ async def test_actions_renders_parameter_labels() -> None:
         await pilot.pause()
 
         filename_label = app.query_one("#target-filename-label", Label)
-        resolution_label = app.query_one("#resolution-options-label", Label)
+        resolution_label = app.query_one("#target-resolution-label", Label)
         assert str(filename_label.content) == "Filename:"
         assert str(resolution_label.content) == "Resolution:"
 
@@ -59,9 +59,9 @@ async def test_actions_resolution_options_in_order_with_1080p_default() -> None:
     async with app.run_test(size=(160, 30)) as pilot:
         await pilot.pause()
 
-        radio_set = app.query_one("#resolution-options", RadioSet)
+        radio_set = app.query_one("#target-resolution", RadioSet)
         labels = [str(rb.label) for rb in radio_set.query(RadioButton)]
-        assert labels == ["1080p", "720p", "NoChange"]
+        assert labels == ["1080p", "720p", "source"]
         assert radio_set.pressed_button is not None
         assert str(radio_set.pressed_button.label) == "1080p"
         assert radio_set.pressed_index == 0
@@ -73,7 +73,7 @@ async def test_actions_resolution_selection_is_exclusive() -> None:
     async with app.run_test(size=(160, 30)) as pilot:
         await pilot.pause()
 
-        radio_set = app.query_one("#resolution-options", RadioSet)
+        radio_set = app.query_one("#target-resolution", RadioSet)
         buttons = list(radio_set.query(RadioButton))
         await pilot.click(buttons[1])
         await pilot.pause()
@@ -108,3 +108,16 @@ async def test_actions_buttons_post_pressed_with_their_ids() -> None:
         await pilot.pause()
 
         assert app.pressed == ["change_folder_btn", "run_btn"]
+
+
+async def test_actions_has_merge_progress_bar_without_eta() -> None:
+    # Visibility is controlled by venera.tcss, which this host app does not load;
+    # the hidden-by-default check lives in tests/test_app.py.
+    app = ActionsHostApp()
+
+    async with app.run_test(size=(160, 30)) as pilot:
+        await pilot.pause()
+
+        bar = app.query_one("#merge-progress", ProgressBar)
+        assert bar.show_eta is False
+        assert not bar.has_class("running")

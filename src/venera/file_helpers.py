@@ -21,6 +21,14 @@ def is_media_file(file_name: str) -> bool:
     return False
 
 
+# append a specifi suffx toa file
+def append_suffix_to_stem(filename: str, suffix: str = "_merged") -> str:
+    path = Path(filename)
+    if not path.suffix:
+        return f"{filename}{suffix}"
+    return str(path.with_stem(f"{path.stem}{suffix}"))
+
+
 # Get current dir
 def get_current_path(folder: str = None):
     if folder is None:
