@@ -8,6 +8,7 @@ from textual.events import Mount
 from textual.widgets import Button, Footer, Header, RadioButton, RadioSet, SelectionList
 
 from venera.file_helpers import (
+    append_suffix_to_stem,
     get_current_path,
     get_file_list_id,
 )
@@ -77,7 +78,7 @@ class VeneraApp(App[None]):
             first_selected_file = selected_files_id[0]
             for file in self.source_files_list:
                 if int(file.id) == int(first_selected_file):
-                    target_filename = file.name
+                    target_filename = append_suffix_to_stem(file.name)
             self.query_one("#target-filename").value = target_filename
 
     @on(Button.Pressed, "#change_folder_btn")
