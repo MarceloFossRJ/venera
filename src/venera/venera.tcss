@@ -80,13 +80,13 @@ Actions {
     width: 55%;
 }
 
-#resolution-options {
+#target-resolution {
     layout: horizontal;
     height: auto;
     width: auto;
 }
 
-#resolution-options > RadioButton {
+#target-resolution > RadioButton {
     width: auto;
     margin-right: 2;
     margin-left: 2;
@@ -100,7 +100,7 @@ Actions {
     align-vertical: middle;
 }
 
-#resolution-options-label, #target-filename-label {
+#target-resolution-label, #target-filename-label {
     width: auto;
     height: auto;
     content-align: right middle;

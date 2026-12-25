@@ -23,7 +23,7 @@ async def test_actions_renders_parameter_labels() -> None:
         await pilot.pause()
 
         filename_label = app.query_one("#target-filename-label", Label)
-        resolution_label = app.query_one("#resolution-options-label", Label)
+        resolution_label = app.query_one("#target-resolution-label", Label)
         assert str(filename_label.content) == "Filename:"
         assert str(resolution_label.content) == "Resolution:"
 
@@ -59,7 +59,7 @@ async def test_actions_resolution_options_in_order_with_1080p_default() -> None:
     async with app.run_test(size=(160, 30)) as pilot:
         await pilot.pause()
 
-        radio_set = app.query_one("#resolution-options", RadioSet)
+        radio_set = app.query_one("#target-resolution", RadioSet)
         labels = [str(rb.label) for rb in radio_set.query(RadioButton)]
         assert labels == ["1080p", "720p", "NoChange"]
         assert radio_set.pressed_button is not None
@@ -73,7 +73,7 @@ async def test_actions_resolution_selection_is_exclusive() -> None:
     async with app.run_test(size=(160, 30)) as pilot:
         await pilot.pause()
 
-        radio_set = app.query_one("#resolution-options", RadioSet)
+        radio_set = app.query_one("#target-resolution", RadioSet)
         buttons = list(radio_set.query(RadioButton))
         await pilot.click(buttons[1])
         await pilot.pause()
