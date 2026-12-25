@@ -1,7 +1,16 @@
+import asyncio
+import subprocess
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, Input, RadioButton, RadioSet, SelectionList
+from textual.widgets import (
+    Button,
+    Input,
+    ProgressBar,
+    RadioButton,
+    RadioSet,
+    SelectionList,
+)
 
 from venera.app import VeneraApp
 
@@ -19,12 +28,15 @@ def clip_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def merge_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    """Replace the real ffmpeg merge with an async fake that records its arguments."""
     calls: list[tuple] = []
 
-    def fake_mov_transform(files, output_path, resolution="source", *args, **kwargs):
+    async def fake_mov_transform_async(
+        files, output_path, resolution="source", *args, **kwargs
+    ):
         calls.append((list(files), output_path, resolution))
 
-    monkeypatch.setattr("venera.app.mov_transform", fake_mov_transform)
+    monkeypatch.setattr("venera.app.mov_transform_async", fake_mov_transform_async)
     return calls
 
 
@@ -50,8 +62,16 @@ async def tick(pilot, app: VeneraApp, *names: str) -> None:
         await pilot.pause()
 
 
-async def press_run(pilot, app: VeneraApp) -> None:
+async def start_run(pilot, app: VeneraApp) -> None:
+    """Press Run without waiting for the merge worker to finish."""
     app.query_one("#run_btn", Button).press()
+    await pilot.pause()
+
+
+async def press_run(pilot, app: VeneraApp) -> None:
+    """Press Run and wait until the merge worker and its state handler are done."""
+    await start_run(pilot, app)
+    await app.workers.wait_for_complete()
     await pilot.pause()
 
 
@@ -178,6 +198,113 @@ async def test_run_refuses_to_overwrite_existing_output(
 
     assert merge_calls == []
     assert len(notifications) == 1
+
+
+# --- merge worker: lifecycle and progress bar ---
+
+
+async def test_progress_bar_hidden_before_any_merge(clip_folder: Path) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+
+        bar = app.query_one("#merge-progress", ProgressBar)
+        assert not bar.has_class("running")
+        assert not bar.display
+
+
+async def test_run_disables_button_and_shows_bar_while_merging(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def slow_merge(
+        files, output_path, resolution="source", on_progress=None, **_
+    ):
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await start_run(pilot, app)
+
+        run_btn = app.query_one("#run_btn", Button)
+        bar = app.query_one("#merge-progress", ProgressBar)
+        assert run_btn.disabled
+        assert bar.has_class("running")
+        assert bar.display
+
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        assert not run_btn.disabled
+        assert not bar.has_class("running")
+
+
+async def test_merge_progress_callback_updates_bar(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def reporting_merge(
+        files, output_path, resolution="source", on_progress=None, **_
+    ):
+        on_progress(5.0, 20.0)
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", reporting_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await start_run(pilot, app)
+
+        bar = app.query_one("#merge-progress", ProgressBar)
+        assert bar.total == 20.0
+        assert bar.progress == 5.0
+
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+
+async def test_successful_merge_notifies_finished(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await press_run(pilot, app)
+
+    assert len(merge_calls) == 1
+    assert [(n["message"], n["severity"]) for n in notifications] == [
+        ("Merge finished", "information")
+    ]
+
+
+async def test_failed_merge_notifies_error_and_resets_ui(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing_merge(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"boom")
+
+    monkeypatch.setattr("venera.app.mov_transform_async", failing_merge)
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await press_run(pilot, app)
+
+        # The app is still alive (exit_on_error=False) and the UI is reset.
+        assert app.is_running
+        assert not app.query_one("#run_btn", Button).disabled
+        assert not app.query_one("#merge-progress", ProgressBar).has_class("running")
+
+    assert [n["severity"] for n in notifications] == ["error"]
 
 
 # --- known gaps: flip to passing once fixed (strict xfail fails loudly then) ---

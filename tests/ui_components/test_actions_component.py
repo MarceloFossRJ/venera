@@ -1,5 +1,5 @@
 from textual.app import App, ComposeResult
-from textual.widgets import Button, Input, Label, RadioButton, RadioSet
+from textual.widgets import Button, Input, Label, ProgressBar, RadioButton, RadioSet
 
 from venera.ui_components.actions_component import Actions
 
@@ -108,3 +108,16 @@ async def test_actions_buttons_post_pressed_with_their_ids() -> None:
         await pilot.pause()
 
         assert app.pressed == ["change_folder_btn", "run_btn"]
+
+
+async def test_actions_has_merge_progress_bar_without_eta() -> None:
+    # Visibility is controlled by venera.tcss, which this host app does not load;
+    # the hidden-by-default check lives in tests/test_app.py.
+    app = ActionsHostApp()
+
+    async with app.run_test(size=(160, 30)) as pilot:
+        await pilot.pause()
+
+        bar = app.query_one("#merge-progress", ProgressBar)
+        assert bar.show_eta is False
+        assert not bar.has_class("running")

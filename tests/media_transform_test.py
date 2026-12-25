@@ -1,3 +1,4 @@
+import asyncio
 import json
 import shutil
 import subprocess
@@ -386,3 +387,307 @@ def test_mov_transform_real_ffmpeg_resize(tmp_path: Path) -> None:
         assert len(audio_streams) == 1
         assert audio_streams[0]["codec_name"] == "aac"
         assert int(audio_streams[0]["channels"]) >= 1
+
+
+# --- parse_progress_line ---
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("out_time_us=8000000\n", 8.0),
+        ("out_time_us=1500000", 1.5),
+        ("out_time_us=0", 0.0),
+        ("out_time_us=N/A", None),
+        ("out_time_us=-9223372036854775807", None),
+        ("out_time_us=", None),
+        ("out_time=00:00:08.000000", None),
+        ("out_time_ms=8000000", None),
+        ("frame=240", None),
+        ("bitrate=N/A", None),
+        ("progress=continue", None),
+        ("progress=end", None),
+        ("", None),
+        ("garbage without equals", None),
+    ],
+)
+def test_parse_progress_line(line: str, expected: float | None) -> None:
+    assert mod.parse_progress_line(line) == expected
+
+
+# --- async subprocess fakes ---
+
+
+class FakeStream:
+    """Stands in for an asyncio StreamReader: async-iterable lines plus read()."""
+
+    def __init__(self, lines: list[str], block_forever: bool = False) -> None:
+        self._lines = [line.encode() for line in lines]
+        self._block_forever = block_forever
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        for line in self._lines:
+            yield line
+        if self._block_forever:
+            await asyncio.Event().wait()  # never set: simulates a long ffmpeg run
+
+    async def read(self) -> bytes:
+        return b"".join(self._lines)
+
+
+class FakeProcess:
+    def __init__(
+        self,
+        stdout_lines: list[str] | None = None,
+        returncode: int = 0,
+        stderr: str = "",
+        communicate_out: bytes = b"",
+        block_forever: bool = False,
+    ) -> None:
+        self.stdout = FakeStream(stdout_lines or [], block_forever=block_forever)
+        self.stderr = FakeStream([stderr] if stderr else [])
+        self.returncode = returncode
+        self._communicate_out = communicate_out
+        self.terminated = False
+
+    async def wait(self) -> int:
+        return self.returncode
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        return self._communicate_out, b""
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+
+@pytest.fixture
+def fake_exec(monkeypatch: pytest.MonkeyPatch):
+    """Patch asyncio.create_subprocess_exec; set `.process` before the call."""
+
+    class Recorder:
+        process: FakeProcess = FakeProcess()
+        calls: list[list[str]] = []
+
+    recorder = Recorder()
+    recorder.calls = []
+
+    async def fake_create_subprocess_exec(*cmd, **kwargs):
+        recorder.calls.append(list(cmd))
+        return recorder.process
+
+    monkeypatch.setattr(
+        mod.asyncio, "create_subprocess_exec", fake_create_subprocess_exec
+    )
+    return recorder
+
+
+# --- probe_duration ---
+
+
+async def test_probe_duration_parses_ffprobe_output(fake_exec) -> None:
+    fake_exec.process = FakeProcess(communicate_out=b"12.500000\n")
+
+    assert await mod.probe_duration(Path("clip.mov")) == 12.5
+    cmd = fake_exec.calls[0]
+    assert cmd[0] == "ffprobe"
+    assert "format=duration" in cmd
+    assert cmd[-1] == "clip.mov"
+
+
+async def test_probe_duration_returns_none_on_ffprobe_failure(fake_exec) -> None:
+    fake_exec.process = FakeProcess(returncode=1, communicate_out=b"")
+
+    assert await mod.probe_duration(Path("broken.mov")) is None
+
+
+async def test_probe_duration_returns_none_for_non_numeric_output(fake_exec) -> None:
+    fake_exec.process = FakeProcess(communicate_out=b"N/A\n")
+
+    assert await mod.probe_duration(Path("clip.mov")) is None
+
+
+# --- total_files_duration ---
+
+
+def patch_probe(monkeypatch: pytest.MonkeyPatch, durations: dict[str, float | None]):
+    async def fake_probe(path: Path) -> float | None:
+        return durations[path.name]
+
+    monkeypatch.setattr(mod, "probe_duration", fake_probe)
+
+
+async def test_total_files_duration_sums_all_clips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_probe(monkeypatch, {"a.mov": 10.0, "b.mov": 2.5})
+
+    total = await mod.total_files_duration([Path("a.mov"), Path("b.mov")])
+
+    assert total == 12.5
+
+
+async def test_total_files_duration_is_none_if_any_clip_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_probe(monkeypatch, {"a.mov": 10.0, "b.mov": None})
+
+    assert await mod.total_files_duration([Path("a.mov"), Path("b.mov")]) is None
+
+
+# --- mov_transform_async ---
+
+
+@pytest.fixture
+def clips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Two input clips, each reported by (fake) ffprobe as 10 seconds long."""
+    paths = [tmp_path / "a.mov", tmp_path / "b.mov"]
+    for p in paths:
+        p.touch()
+    patch_probe(monkeypatch, {"a.mov": 10.0, "b.mov": 10.0})
+    return paths
+
+
+def concat_list_path(cmd: list[str]) -> Path:
+    return Path(cmd[cmd.index("-i") + 1])
+
+
+async def test_mov_transform_async_empty_inputs_raises(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="No .mov files provided"):
+        await mod.mov_transform_async([], tmp_path / "out.mov")
+
+
+async def test_mov_transform_async_reports_progress_with_total(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    fake_exec.process = FakeProcess(
+        stdout_lines=[
+            "frame=10\n",
+            "out_time_us=N/A\n",
+            "progress=continue\n",
+            "out_time_us=5000000\n",
+            "progress=continue\n",
+            "out_time_us=20000000\n",
+            "progress=end\n",
+        ]
+    )
+    updates: list[tuple[float, float | None]] = []
+
+    await mod.mov_transform_async(
+        clips, tmp_path / "out.mov", on_progress=lambda d, t: updates.append((d, t))
+    )
+
+    assert updates == [(5.0, 20.0), (20.0, 20.0)]
+
+
+async def test_mov_transform_async_adds_progress_flags_before_input(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    await mod.mov_transform_async(clips, tmp_path / "out.mov")
+
+    cmd = fake_exec.calls[0]
+    assert cmd[0] == "ffmpeg"
+    assert cmd[cmd.index("-progress") + 1] == "pipe:1"
+    assert "-nostats" in cmd
+    assert cmd.index("-progress") < cmd.index("-i")
+    assert cmd[-1] == str(tmp_path / "out.mov")
+
+
+async def test_mov_transform_async_creates_parent_dir(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    out = tmp_path / "nested" / "dir" / "out.mov"
+
+    await mod.mov_transform_async(clips, out)
+
+    assert out.parent.is_dir()
+
+
+async def test_mov_transform_async_deletes_concat_list_on_success(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    await mod.mov_transform_async(clips, tmp_path / "out.mov")
+
+    assert not concat_list_path(fake_exec.calls[0]).exists()
+
+
+async def test_mov_transform_async_raises_with_stderr_on_ffmpeg_failure(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    fake_exec.process = FakeProcess(returncode=1, stderr="Invalid data found")
+
+    with pytest.raises(subprocess.CalledProcessError) as exc:
+        await mod.mov_transform_async(clips, tmp_path / "out.mov")
+
+    assert exc.value.returncode == 1
+    assert b"Invalid data found" in exc.value.stderr
+    assert not concat_list_path(fake_exec.calls[0]).exists()
+
+
+async def test_mov_transform_async_cancel_kills_ffmpeg_and_removes_partial_output(
+    tmp_path: Path, clips: list[Path], fake_exec
+) -> None:
+    out = tmp_path / "out.mov"
+    fake_exec.process = FakeProcess(
+        stdout_lines=["out_time_us=1000000\n"], block_forever=True
+    )
+
+    task = asyncio.create_task(mod.mov_transform_async(clips, out))
+    while not fake_exec.calls:  # let it reach the ffmpeg read loop
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    out.write_bytes(b"partial")  # what ffmpeg would have written so far
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert fake_exec.process.terminated
+    assert not out.exists()
+    assert not concat_list_path(fake_exec.calls[0]).exists()
+
+
+@pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg or ffprobe not installed",
+)
+async def test_mov_transform_async_real_ffmpeg_reports_progress(tmp_path: Path) -> None:
+    src = tmp_path / "src.mov"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=10:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(src),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    out = tmp_path / "out.mov"
+    updates: list[tuple[float, float | None]] = []
+
+    await mod.mov_transform_async(
+        [src, src], out, on_progress=lambda d, t: updates.append((d, t))
+    )
+
+    assert out.exists() and out.stat().st_size > 0
+    assert updates, "expected at least one progress update from real ffmpeg"
+    total = updates[-1][1]
+    assert total is not None and total == pytest.approx(2.0, abs=0.2)
+    assert all(0 <= done <= total + 0.5 for done, _ in updates)

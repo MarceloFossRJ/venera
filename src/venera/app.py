@@ -1,12 +1,12 @@
 import logging
-import subprocess
 from pathlib import Path
 
-from textual import on
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
-from textual.widgets import Button, Footer, Header, RadioSet, SelectionList
+from textual.widgets import Button, Footer, Header, ProgressBar, RadioSet, SelectionList
+from textual.worker import Worker, WorkerState
 
 from venera.file_helpers import (
     append_suffix_to_stem,
@@ -14,7 +14,7 @@ from venera.file_helpers import (
     get_file_list_id,
 )
 from venera.logging_config import setup_logging
-from venera.media_transform import mov_transform
+from venera.media_transform import mov_transform_async
 from venera.ui_components.actions_component import Actions
 from venera.ui_components.folder_modal_component import FolderPicker
 from venera.ui_components.selected_files_component import Selected
@@ -129,13 +129,45 @@ class VeneraApp(App[None]):
                     severity="warning",
                 )
             else:
-                try:
-                    mov_transform(files_full_path, target_folder, target_resolution)
-                except (subprocess.CalledProcessError, FileNotFoundError) as e:
-                    logger.exception("[RUN BUTTON]: merge failed")
-                    self.notify(
-                        f"Files merge failed: {e}", title="Run Error", severity="error"
-                    )
+                # mov_transform(files_full_path, target_folder, target_resolution)
+                self.query_one("#run_btn", Button).disabled = True
+                bar = self.query_one("#merge-progress", ProgressBar)
+                bar.update(total=None, progress=0)
+                bar.add_class("running")
+                self.merge_in_background(
+                    files_full_path, target_folder, target_resolution
+                )
+
+    @work(exclusive=True, exit_on_error=False, group="merge")
+    async def merge_in_background(self, files, output_path, resolution) -> None:
+        await mov_transform_async(
+            files, output_path, resolution, on_progress=self._on_merge_progress
+        )
+
+    def _on_merge_progress(self, done: float, total: float | None) -> None:
+        self.query_one("#merge-progress", ProgressBar).update(
+            total=total, progress=done
+        )
+
+    def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
+        if event.worker.group != "merge":
+            return
+        if event.state == WorkerState.SUCCESS:
+            self.notify("Merge finished")
+        elif event.state == WorkerState.ERROR:
+            logger.error("merge failed", exc_info=event.worker.error)
+            self.notify(
+                f"Files merge failed: {event.worker.error}",
+                title="Run Error",
+                severity="error",
+            )
+        if event.state in (
+            WorkerState.SUCCESS,
+            WorkerState.ERROR,
+            WorkerState.CANCELLED,
+        ):
+            self.query_one("#run_btn", Button).disabled = False
+            self.query_one("#merge-progress", ProgressBar).remove_class("running")
 
 
 def main() -> None:

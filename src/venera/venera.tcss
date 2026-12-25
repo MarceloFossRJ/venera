@@ -113,15 +113,18 @@ Input {
     padding: 0;
 }
 
-Select {
-    padding: 0;
-    margin: 0;
+#merge-progress {
+    display: none;
 }
 
+#merge-progress.running {
+    display: block;
+}
 
 FolderPicker {
         align: center middle;
-    }
+}
+
 #picker-dialog {
     width: 60%;
     height: 80%;
@@ -129,18 +132,22 @@ FolderPicker {
     border: solid $accent;
     background: $surface;
 }
+
 #picker-header {
     height: auto;
     align: left middle;
 }
+
 #picker-label {
     width: 1fr;
 }
+
 #folder-tree {
     height: 1fr;
     margin: 1 0;
     border: solid $primary;
 }
+
 #picker-buttons {
     height: auto;
     align: right middle;
