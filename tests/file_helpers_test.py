@@ -93,3 +93,24 @@ def test_get_file_list_id_yields_media_files(tmp_path: Path) -> None:
     assert item.file_path == tmp_path
     assert item.file == clip
     assert item.size_kbytes == 2.0
+
+
+# --- append_suffix_to_stem ---
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("clip.mov", "clip_merged.mov"),
+        ("clip", "clip_merged"),
+        ("archive.tar.gz", "archive.tar_merged.gz"),
+        (".hidden", ".hidden_merged"),
+        ("my clip.MOV", "my clip_merged.MOV"),
+    ],
+)
+def test_append_suffix_to_stem_default_suffix(name: str, expected: str) -> None:
+    assert mod.append_suffix_to_stem(name) == expected
+
+
+def test_append_suffix_to_stem_custom_suffix() -> None:
+    assert mod.append_suffix_to_stem("clip.mov", "_v2") == "clip_v2.mov"

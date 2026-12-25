@@ -61,7 +61,7 @@ async def test_actions_resolution_options_in_order_with_1080p_default() -> None:
 
         radio_set = app.query_one("#target-resolution", RadioSet)
         labels = [str(rb.label) for rb in radio_set.query(RadioButton)]
-        assert labels == ["1080p", "720p", "NoChange"]
+        assert labels == ["1080p", "720p", "source"]
         assert radio_set.pressed_button is not None
         assert str(radio_set.pressed_button.label) == "1080p"
         assert radio_set.pressed_index == 0

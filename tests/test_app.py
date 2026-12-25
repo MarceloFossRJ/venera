@@ -1,0 +1,201 @@
+from pathlib import Path
+
+import pytest
+from textual.widgets import Button, Input, RadioButton, RadioSet, SelectionList
+
+from venera.app import VeneraApp
+
+CLIPS = ["a.mov", "b.mov", "c.mov"]
+
+
+@pytest.fixture
+def clip_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # VeneraApp reads the current working directory on startup.
+    for name in CLIPS:
+        (tmp_path / name).write_bytes(b"\x00" * 1024)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def merge_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    calls: list[tuple] = []
+
+    def fake_mov_transform(files, output_path, resolution="source", *args, **kwargs):
+        calls.append((list(files), output_path, resolution))
+
+    monkeypatch.setattr("venera.app.mov_transform", fake_mov_transform)
+    return calls
+
+
+def make_app() -> tuple[VeneraApp, list[dict]]:
+    app = VeneraApp()
+    notifications: list[dict] = []
+
+    def record_notify(message, *, title="", severity="information", timeout=None, **_):
+        notifications.append({"message": message, "title": title, "severity": severity})
+
+    app.notify = record_notify
+    return app, notifications
+
+
+def file_id(app: VeneraApp, name: str) -> int:
+    return next(f.id for f in app.source_files_list if f.name == name)
+
+
+async def tick(pilot, app: VeneraApp, *names: str) -> None:
+    selection_list = app.query_one("#source_file_component", SelectionList)
+    for name in names:
+        selection_list.select(file_id(app, name))
+        await pilot.pause()
+
+
+async def press_run(pilot, app: VeneraApp) -> None:
+    app.query_one("#run_btn", Button).press()
+    await pilot.pause()
+
+
+# --- target filename prefill ---
+
+
+async def test_ticking_a_file_prefills_merged_target_filename(
+    clip_folder: Path,
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "b.mov")
+
+        assert app.query_one("#target-filename", Input).value == "b_merged.mov"
+
+
+# --- run_merge: happy path ---
+
+
+async def test_run_passes_selected_paths_output_and_default_resolution(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov", "b.mov")
+        await press_run(pilot, app)
+
+    assert len(merge_calls) == 1
+    files, output_path, resolution = merge_calls[0]
+    assert sorted(files) == [clip_folder / "a.mov", clip_folder / "b.mov"]
+    assert output_path == clip_folder / "a_merged.mov"
+    assert resolution == "1080p"
+    assert not [n for n in notifications if n["severity"] == "error"]
+
+
+async def test_run_passes_source_when_source_resolution_selected(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        radio_set = app.query_one("#target-resolution", RadioSet)
+        source_button = next(
+            rb for rb in radio_set.query(RadioButton) if str(rb.label) == "source"
+        )
+        await pilot.click(source_button)
+        await pilot.pause()
+        await press_run(pilot, app)
+
+    assert len(merge_calls) == 1
+    assert merge_calls[0][2] == "source"
+
+
+async def test_run_uses_typed_target_filename(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        app.query_one("#target-filename", Input).value = "holiday.mov"
+        await press_run(pilot, app)
+
+    assert merge_calls[0][1] == clip_folder / "holiday.mov"
+
+
+# --- run_merge: validation ---
+
+
+async def test_run_with_blank_filename_warns_and_does_not_merge(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        app.query_one("#target-filename", Input).value = ""
+        await press_run(pilot, app)
+
+    assert merge_calls == []
+    assert [n["severity"] for n in notifications] == ["warning"]
+
+
+async def test_run_with_no_files_selected_errors_and_does_not_merge(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        app.query_one("#target-filename", Input).value = "out.mov"
+        await press_run(pilot, app)
+
+    assert merge_calls == []
+    assert [n["severity"] for n in notifications] == ["error"]
+
+
+async def test_run_with_no_files_selected_says_no_files(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        app.query_one("#target-filename", Input).value = "out.mov"
+        await press_run(pilot, app)
+
+    message = notifications[0]["message"].lower()
+    assert "resolution" not in message
+    assert "file" in message
+
+
+async def test_run_refuses_to_overwrite_existing_output(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    (clip_folder / "existing.mov").write_bytes(b"keep me")
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        app.query_one("#target-filename", Input).value = "existing.mov"
+        await press_run(pilot, app)
+
+    assert merge_calls == []
+    assert len(notifications) == 1
+
+
+# --- known gaps: flip to passing once fixed (strict xfail fails loudly then) ---
+
+
+@pytest.mark.xfail(
+    strict=True, reason="clips are merged in folder order, not tick order"
+)
+async def test_run_merges_in_tick_order(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        # Tick in reverse folder order so tick order and folder order differ.
+        folder_order = [f.name for f in app.source_files_list]
+        tick_order = list(reversed(folder_order))
+        await tick(pilot, app, *tick_order)
+        await press_run(pilot, app)
+
+    assert merge_calls[0][0] == [clip_folder / name for name in tick_order]

@@ -20,7 +20,7 @@ class Actions(Vertical):
                     with RadioSet(id="target-resolution"):
                         yield RadioButton("1080p", value=True)
                         yield RadioButton("720p")
-                        yield RadioButton("NoChange")
+                        yield RadioButton("source")
 
             with Horizontal(id="actions-buttons"):
                 yield Button("Change Folder", id="change_folder_btn", variant="primary")

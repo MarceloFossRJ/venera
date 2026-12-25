@@ -1,11 +1,12 @@
 import logging
+import subprocess
 from pathlib import Path
 
 from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
-from textual.widgets import Button, Footer, Header, RadioButton, RadioSet, SelectionList
+from textual.widgets import Button, Footer, Header, RadioSet, SelectionList
 
 from venera.file_helpers import (
     append_suffix_to_stem,
@@ -59,11 +60,11 @@ class VeneraApp(App[None]):
             for item in selected_files_id:
                 if int(file.id) == int(item):
                     selected_files.append((file.name, file.size_kbytes))
-                    output_path = Path(self.source_folder) / file.name
-                    selected_files_full_path.append(output_path)
+                    source_path = Path(self.source_folder) / file.name
+                    selected_files_full_path.append(source_path)
 
-        logging.info(f"selected_files: {selected_files}")
-        logging.info(f"selected_files_id: {selected_files_id}")
+        logger.info(f"selected_files: {selected_files}")
+        logger.info(f"selected_files_id: {selected_files_id}")
         data_table = self.query_one("#selected_list_data_table")
         data_table.clear()
         data_table.add_rows(selected_files)
@@ -74,12 +75,14 @@ class VeneraApp(App[None]):
     @on(SelectionList.SelectedChanged)
     def update_target_filename_parameter(self) -> None:
         selected_files_id = self.query_one("#source_file_component").selected
-        if selected_files_id:
-            first_selected_file = selected_files_id[0]
-            for file in self.source_files_list:
-                if int(file.id) == int(first_selected_file):
-                    target_filename = append_suffix_to_stem(file.name)
-            self.query_one("#target-filename").value = target_filename
+        if not selected_files_id:
+            return
+        files_by_id = {f.id: f for f in self.source_files_list}
+        first_file = files_by_id.get(selected_files_id[0])
+        if first_file is not None:
+            self.query_one("#target-filename").value = append_suffix_to_stem(
+                first_file.name
+            )
 
     @on(Button.Pressed, "#change_folder_btn")
     def open_folder_picker(self) -> None:
@@ -96,44 +99,43 @@ class VeneraApp(App[None]):
     @on(Button.Pressed, "#run_btn")
     def run_merge(self) -> None:
         logger.info("[RUN BUTTON]: Button pressed")
-        target_filename = self.query_one("#target-filename").value
+        target_filename = self.query_one("#target-filename").value.strip()
 
         radio_set = self.query_one("#target-resolution", RadioSet)
-        selected_radio: RadioButton | None = radio_set.pressed_button
-        if selected_radio is None:
-            target_resolution = "NoChange"
-        else:
-            target_resolution = str(
-                selected_radio.label
-            )  # e.g. "1080p", "720p", "NoChange"
+        selected_radio = radio_set.pressed_button
+        target_resolution = str(selected_radio.label)
 
         if target_filename == "":
             self.notify(
                 "Target filename is blank, please input the merged desired name",
                 severity="warning",
             )
-        elif not target_resolution:
-            self.notify(
-                "Target resolution is blank, please select one",
-                title="Run Error",
-                severity="error",
-                timeout=8,
-            )
         else:
-            # python merge_mov.py a.mov b.mov c.mov --resolution 1080p --output merged_1080p.mov --crf 20
             files_full_path = self.selected_files_full_path_list
             target_folder = Path(self.source_folder) / target_filename
             logger.info("[RUN BUTTON]: files_full_path: %s", files_full_path)
             logger.info("[RUN BUTTON]: target_folder: %s", target_folder)
+
             if not files_full_path:
                 self.notify(
-                    "Target resolution is blank, please select one",
+                    "No selected files to merge",
                     title="Run Error",
                     severity="error",
                     timeout=8,
                 )
+            elif target_folder.exists():
+                self.notify(
+                    "Target file already exists, please choose another name",
+                    severity="warning",
+                )
             else:
-                mov_transform(files_full_path, target_folder, target_resolution)
+                try:
+                    mov_transform(files_full_path, target_folder, target_resolution)
+                except (subprocess.CalledProcessError, FileNotFoundError) as e:
+                    logger.exception("[RUN BUTTON]: merge failed")
+                    self.notify(
+                        f"Files merge failed: {e}", title="Run Error", severity="error"
+                    )
 
 
 def main() -> None:
