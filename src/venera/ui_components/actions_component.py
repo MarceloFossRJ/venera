@@ -1,9 +1,8 @@
 import logging
 
-from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Input, Label, RadioButton, RadioSet, Select
+from textual.widgets import Button, Input, Label, RadioButton, RadioSet
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +25,3 @@ class Actions(Vertical):
             with Horizontal(id="actions-buttons"):
                 yield Button("Change Folder", id="change_folder_btn", variant="primary")
                 yield Button("Run", variant="primary", id="run_btn")
-
-    @on(Select.Changed)
-    def select_changed(self, event: Select.Changed) -> None:
-        self.title = str(event.value)
