@@ -43,7 +43,7 @@ class VeneraApp(App[None]):
     # Populates the selected files table with the selected files in the source file component
     @on(Mount)
     @on(SelectionList.SelectedChanged)
-    def update_selected_view(self) -> None:
+    def update_selected_files_component(self) -> None:
         selected_files_id = self.query_one("#source_file_component").selected
         selected_files = []
         for file in self.source_files_list:
@@ -57,6 +57,17 @@ class VeneraApp(App[None]):
         data_table.clear()
         data_table.add_rows(selected_files)
 
+    @on(Mount)
+    @on(SelectionList.SelectedChanged)
+    def update_target_filename_parameter(self) -> None:
+        selected_files_id = self.query_one("#source_file_component").selected
+        if selected_files_id:
+            first_selected_file = selected_files_id[0]
+            for file in self.source_files_list:
+                if int(file.id) == int(first_selected_file):
+                    target_filename = file.name
+            self.query_one("#target-filename").value = target_filename
+
     @on(Button.Pressed, "#change_folder_btn")
     def open_folder_picker(self) -> None:
         def on_folder_chosen(folder: Path | None) -> None:
@@ -64,7 +75,7 @@ class VeneraApp(App[None]):
                 self.source_folder = folder
                 self.source_files_list = list(get_file_list_id(folder))
                 self.query_one(Source).set_files(self.source_files_list)
-                self.update_selected_view()  # clear the table explicitly
+                self.update_selected_files_component()  # clear the table explicitly
                 logger.debug("[FOLDER SELECT]: New folder selected: %s", folder)
 
         self.push_screen(FolderPicker(self.source_folder), on_folder_chosen)

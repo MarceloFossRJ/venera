@@ -33,32 +33,86 @@ DataTable > .datatable--header-cursor {
 }
 
 #lower-horizontal {
-    height: 25%;
+    height: auto;
+    padding: 0;
+    margin: 0;
 }
 
 Actions {
-    padding: 1;
-    height: 100%;
+    padding: 0;
+    height: auto;
     width: 100%;
     border: solid $accent;
 }
-#actions-buttons {
-    padding: 1;
-    height: 100%;
+#actions {
+    padding: 0 0;
+    height: auto;
     width: 100%;
 }
 
-Parameters {
+#actions-buttons {
+    padding: 0 0 0 2;
+    margin: 2 2;
+    height: auto;
+    width: auto;
+}
+
+#actions-buttons Button {
+    margin-right: 2;    /* 2 columns of space after each button */
+}
+
+#actions-buttons Button:last-child {
+    margin-right: 0;    /* no trailing space after the last button (Process) */
+}
+
+#actions-parameters-labels {
     padding: 0;
-    height: 100%;
-    width: 60%;
-    border: solid $accent;
+    margin: 0 2;
+    height: auto;
+    width: auto;
+    content-align: right middle;
+}
+
+#actions-parameters {
+    padding: 0 0 0 0;
+    margin: 0 2;
+    height: auto;
+    width: 55%;
+}
+
+#resolution-options {
+    layout: horizontal;
+    height: auto;
+    width: auto;
+}
+
+#resolution-options > RadioButton {
+    width: auto;
+    margin-right: 2;
+    margin-left: 2;
+    layout: horizontal;
+    height: auto;
+    width: auto;
+}
+
+.resolution-inline-field {
+    height: auto;
+    align-vertical: middle;
+}
+
+#resolution-options-label, #target-filename-label {
+    width: auto;
+    height: auto;
+    content-align: right middle;
+    margin-right: 1;
+    margin-left: 1;
+    padding: 1;
 }
 
 Input {
     padding: 0;
-    border: #BDB76B;
 }
+
 Select {
     padding: 0;
     margin: 0;
