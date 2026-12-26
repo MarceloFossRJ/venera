@@ -5,10 +5,19 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
-from textual.widgets import Button, Footer, Header, ProgressBar, RadioSet, SelectionList
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Header,
+    ProgressBar,
+    RadioSet,
+    SelectionList,
+)
 from textual.worker import Worker, WorkerState
 
 from venera.file_helpers import (
+    MediaFile,
     append_suffix_to_stem,
     get_current_path,
     get_file_list_id,
@@ -48,28 +57,25 @@ class VeneraApp(App[None]):
     def on_mount(self) -> None:
         self.query_one("#source_file_component", SelectionList).focus()
 
+    def _selected_media_files(self) -> list[MediaFile]:
+        """Selected files, in the order the user ticked them."""
+        selected_ids = self.query_one("#source_file_component", SelectionList).selected
+        files_by_id = {f.id: f for f in self.source_files_list}
+        return [files_by_id[i] for i in selected_ids if i in files_by_id]
+
     # Populates the selected files table with the selected files in the source file component
     @on(Mount)
     @on(SelectionList.SelectedChanged)
     def update_selected_files_component(self) -> None:
-        selected_files_id = self.query_one("#source_file_component").selected
-        selected_files = []
-        selected_files_full_path = []
-
-        for file in self.source_files_list:
-            for item in selected_files_id:
-                if int(file.id) == int(item):
-                    selected_files.append((file.name, file.size_kbytes))
-                    source_path = Path(self.source_folder) / file.name
-                    selected_files_full_path.append(source_path)
-
-        logger.info(f"selected_files: {selected_files}")
-        logger.info(f"selected_files_id: {selected_files_id}")
-        data_table = self.query_one("#selected_list_data_table")
+        selected = self._selected_media_files()
+        rows = [(f.name, f.size_kbytes) for f in selected]
+        data_table = self.query_one("#selected_list_data_table", DataTable)
         data_table.clear()
-        data_table.add_rows(selected_files)
-        self.selected_files_list = selected_files
-        self.selected_files_full_path_list = selected_files_full_path
+        data_table.add_rows(rows)
+        self.selected_files_list = rows
+        self.selected_files_full_path_list = [
+            Path(self.source_folder) / f.name for f in selected
+        ]
 
     @on(Mount)
     @on(SelectionList.SelectedChanged)
