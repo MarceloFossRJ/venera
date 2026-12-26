@@ -1,8 +1,10 @@
 import logging
+import subprocess
 from pathlib import Path
 
 from textual import on, work
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
 from textual.widgets import (
@@ -10,6 +12,7 @@ from textual.widgets import (
     DataTable,
     Footer,
     Header,
+    Input,
     ProgressBar,
     RadioSet,
     SelectionList,
@@ -39,11 +42,14 @@ class VeneraApp(App[None]):
         self.source_files_list = list(get_file_list_id(self.source_folder))
         self.selected_files_list = []
         self.selected_files_full_path_list = []
-        logger.debug("New VENERA session starting!")
+        self.merging = False
 
-    BINDINGS = [("q", "quit", "Quit")]
+    BINDINGS = [
+        Binding("f", "change_folder", "Change folder"),
+        Binding("r", "run", "Run"),
+        Binding("q", "quit", "Quit"),
+    ]
     CSS_PATH = "venera.tcss"
-    NUM_BOXES = 2
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -56,6 +62,17 @@ class VeneraApp(App[None]):
 
     def on_mount(self) -> None:
         self.query_one("#source_file_component", SelectionList).focus()
+
+    def action_change_folder(self) -> None:
+        self.open_folder_picker()
+
+    def action_run(self) -> None:
+        self.run_merge()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "run" and self.merging:
+            return None
+        return True
 
     def _selected_media_files(self) -> list[MediaFile]:
         """Selected files, in the order the user ticked them."""
@@ -80,14 +97,10 @@ class VeneraApp(App[None]):
     @on(Mount)
     @on(SelectionList.SelectedChanged)
     def update_target_filename_parameter(self) -> None:
-        selected_files_id = self.query_one("#source_file_component").selected
-        if not selected_files_id:
-            return
-        files_by_id = {f.id: f for f in self.source_files_list}
-        first_file = files_by_id.get(selected_files_id[0])
-        if first_file is not None:
-            self.query_one("#target-filename").value = append_suffix_to_stem(
-                first_file.name
+        selected = self._selected_media_files()
+        if selected:
+            self.query_one("#target-filename", Input).value = append_suffix_to_stem(
+                selected[0].name
             )
 
     @on(Button.Pressed, "#change_folder_btn")
@@ -119,8 +132,6 @@ class VeneraApp(App[None]):
         else:
             files_full_path = self.selected_files_full_path_list
             target_folder = Path(self.source_folder) / target_filename
-            logger.info("[RUN BUTTON]: files_full_path: %s", files_full_path)
-            logger.info("[RUN BUTTON]: target_folder: %s", target_folder)
 
             if not files_full_path:
                 self.notify(
@@ -135,8 +146,9 @@ class VeneraApp(App[None]):
                     severity="warning",
                 )
             else:
-                # mov_transform(files_full_path, target_folder, target_resolution)
+                self.merging = True
                 self.query_one("#run_btn", Button).disabled = True
+                self.refresh_bindings()
                 bar = self.query_one("#merge-progress", ProgressBar)
                 bar.update(total=None, progress=0)
                 bar.add_class("running")
@@ -145,7 +157,9 @@ class VeneraApp(App[None]):
                 )
 
     @work(exclusive=True, exit_on_error=False, group="merge")
-    async def merge_in_background(self, files, output_path, resolution) -> None:
+    async def merge_in_background(
+        self, files: list[Path], output_path: Path, resolution: str
+    ) -> None:
         await mov_transform_async(
             files, output_path, resolution, on_progress=self._on_merge_progress
         )
@@ -155,6 +169,27 @@ class VeneraApp(App[None]):
             total=total, progress=done
         )
 
+    @staticmethod
+    def _merge_error_message(error: BaseException | None) -> str:
+        """Short, user-facing text for a failed merge; full details go to the log."""
+        if isinstance(error, subprocess.CalledProcessError):
+            message = f"ffmpeg exited with code {error.returncode}"
+            stderr = error.stderr or b""
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode(errors="replace")
+            last_line = next(
+                (
+                    line.strip()
+                    for line in reversed(stderr.splitlines())
+                    if line.strip()
+                ),
+                "",
+            )
+            return f"{message}: {last_line[:120]}" if last_line else message
+        if isinstance(error, FileNotFoundError):
+            return f"Not found: {error.filename or error}"
+        return str(error)
+
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "merge":
             return
@@ -163,8 +198,8 @@ class VeneraApp(App[None]):
         elif event.state == WorkerState.ERROR:
             logger.error("merge failed", exc_info=event.worker.error)
             self.notify(
-                f"Files merge failed: {event.worker.error}",
-                title="Run Error",
+                self._merge_error_message(event.worker.error),
+                title="Merge failed",
                 severity="error",
             )
         if event.state in (
@@ -172,7 +207,9 @@ class VeneraApp(App[None]):
             WorkerState.ERROR,
             WorkerState.CANCELLED,
         ):
+            self.merging = False
             self.query_one("#run_btn", Button).disabled = False
+            self.refresh_bindings()
             self.query_one("#merge-progress", ProgressBar).remove_class("running")
 
 
