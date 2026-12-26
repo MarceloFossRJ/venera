@@ -209,7 +209,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-r",
         "--resolution",
-        choices=["source", "1080p", "720p", "4K", "540"],
+        choices=["source", "1080p", "720p", "4K", "540p"],
         default="source",
         help="Target resolution: source (lossless copy), 1080p, or 720p (default: source).",
     )

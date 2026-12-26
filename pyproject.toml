@@ -1,7 +1,7 @@
 [project]
 name = "venera"
 version = "0.1.0"
-description = "Add your description here"
+description = "A terminal app that merges a folder of video clips into a single file with ffmpeg."
 readme = "README.md"
 authors = [
     { name = "Marcelo Foss de Oliveira", email = "marcelo.foss.rj@gmail.com" }

@@ -28,6 +28,7 @@ class Actions(Vertical):
                     with RadioSet(id="target-resolution"):
                         yield RadioButton("1080p", value=True)
                         yield RadioButton("720p")
+                        yield RadioButton("540p")
                         yield RadioButton("source")
 
                     yield Checkbox("delete source?", id="delete-source-checkbox")

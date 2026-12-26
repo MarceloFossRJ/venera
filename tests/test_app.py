@@ -112,23 +112,24 @@ async def test_run_passes_selected_paths_output_and_default_resolution(
     assert not [n for n in notifications if n["severity"] == "error"]
 
 
-async def test_run_passes_source_when_source_resolution_selected(
-    clip_folder: Path, merge_calls: list[tuple]
+@pytest.mark.parametrize("label", ["1080p", "720p", "540p", "source"])
+async def test_run_passes_selected_resolution(
+    clip_folder: Path, merge_calls: list[tuple], label: str
 ) -> None:
     app, _ = make_app()
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         await tick(pilot, app, "a.mov")
         radio_set = app.query_one("#target-resolution", RadioSet)
-        source_button = next(
-            rb for rb in radio_set.query(RadioButton) if str(rb.label) == "source"
+        button = next(
+            rb for rb in radio_set.query(RadioButton) if str(rb.label) == label
         )
-        await pilot.click(source_button)
+        await pilot.click(button)
         await pilot.pause()
         await press_run(pilot, app)
 
     assert len(merge_calls) == 1
-    assert merge_calls[0][2] == "source"
+    assert merge_calls[0][2] == label
 
 
 async def test_run_uses_typed_target_filename(
