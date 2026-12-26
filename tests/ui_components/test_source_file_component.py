@@ -36,3 +36,23 @@ async def test_source_populates_selection_list() -> None:
         assert selection_list.option_count == 2
         assert selection_list.get_option_at_index(0).value == "1"
         assert selection_list.get_option_at_index(1).value == "2"
+
+
+async def test_set_files_updates_list_and_border_title() -> None:
+    first = [SimpleNamespace(id="1", name="clip_a.mov", size_kbytes=120)]
+    second = [
+        SimpleNamespace(id="7", name="trip_1.mov", size_kbytes=10),
+        SimpleNamespace(id="8", name="trip_2.mov", size_kbytes=20),
+    ]
+    app = SourceTestApp(first, "/Users/person/first")
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+
+        app.query_one(Source).set_files(second, "/Users/person/second")
+        await pilot.pause()
+
+        selection_list = app.query_one("#source_file_component", SelectionList)
+        assert str(selection_list.border_title) == "Source folder: /Users/person/second"
+        assert selection_list.option_count == 2
+        assert selection_list.get_option_at_index(0).value == "7"
