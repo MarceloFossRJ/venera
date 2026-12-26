@@ -310,9 +310,6 @@ async def test_failed_merge_notifies_error_and_resets_ui(
 # --- known gaps: flip to passing once fixed (strict xfail fails loudly then) ---
 
 
-@pytest.mark.xfail(
-    strict=True, reason="clips are merged in folder order, not tick order"
-)
 async def test_run_merges_in_tick_order(
     clip_folder: Path, merge_calls: list[tuple]
 ) -> None:
