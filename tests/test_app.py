@@ -13,6 +13,7 @@ from textual.widgets import (
 )
 
 from venera.app import VeneraApp
+from venera.ui_components.folder_modal_component import FolderPicker
 
 CLIPS = ["a.mov", "b.mov", "c.mov"]
 
@@ -305,9 +306,52 @@ async def test_failed_merge_notifies_error_and_resets_ui(
         assert not app.query_one("#merge-progress", ProgressBar).has_class("running")
 
     assert [n["severity"] for n in notifications] == ["error"]
+    assert notifications[0]["title"] == "Merge failed"
 
 
-# --- known gaps: flip to passing once fixed (strict xfail fails loudly then) ---
+async def test_failed_merge_message_is_short_and_shows_ffmpeg_reason(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_cmd = ["ffmpeg", "-progress", "pipe:1", "-i", "/tmp/list.txt", "out.mov"]
+    stderr = b"some earlier warning\nInvalid data found when processing input\n\n"
+
+    async def failing_merge(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, long_cmd, stderr=stderr)
+
+    monkeypatch.setattr("venera.app.mov_transform_async", failing_merge)
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await press_run(pilot, app)
+
+    message = notifications[0]["message"]
+    assert message == (
+        "ffmpeg exited with code 1: Invalid data found when processing input"
+    )
+    assert "-progress" not in message  # the command line stays in the log only
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (subprocess.CalledProcessError(2, ["ffmpeg"]), "ffmpeg exited with code 2"),
+        (
+            subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"x" * 300),
+            "ffmpeg exited with code 1: " + "x" * 120,
+        ),
+        (
+            FileNotFoundError(2, "No such file or directory", "ffprobe"),
+            "Not found: ffprobe",
+        ),
+        (ValueError("No .mov files provided."), "No .mov files provided."),
+    ],
+)
+def test_merge_error_message(error: BaseException, expected: str) -> None:
+    assert VeneraApp._merge_error_message(error) == expected
+
+
+# --- merge order ---
 
 
 async def test_run_merges_in_tick_order(
@@ -323,3 +367,91 @@ async def test_run_merges_in_tick_order(
         await press_run(pilot, app)
 
     assert merge_calls[0][0] == [clip_folder / name for name in tick_order]
+
+
+# --- keyboard bindings ---
+
+
+async def test_r_key_runs_merge(clip_folder: Path, merge_calls: list[tuple]) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")  # focus stays on the source file list
+
+        await pilot.press("r")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert len(merge_calls) == 1
+    assert merge_calls[0][1] == clip_folder / "a_merged.mov"
+
+
+async def test_f_key_opens_folder_picker(clip_folder: Path) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+
+        await pilot.press("f")
+        await pilot.pause()
+
+        assert isinstance(app.screen, FolderPicker)
+
+
+async def test_r_key_is_disabled_while_merging_and_reenabled_after(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+    calls: list[Path] = []
+
+    async def slow_merge(files, output_path, resolution="source", **_):
+        calls.append(output_path)
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await pilot.press("r")
+        await pilot.pause()
+        assert len(calls) == 1
+        assert app.check_action("run", ()) is None  # greyed out in the footer
+
+        # A second press must not cancel and restart the exclusive merge worker.
+        await pilot.press("r")
+        await pilot.pause()
+        assert len(calls) == 1
+        assert app.merging
+        assert app.query_one("#merge-progress", ProgressBar).has_class("running")
+
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.check_action("run", ()) is True
+
+        # Once finished, the key works again (the fake wrote no output file).
+        await pilot.press("r")
+        await pilot.pause()
+        assert len(calls) == 2
+        await app.workers.wait_for_complete()
+
+
+async def test_typing_in_filename_input_does_not_trigger_bindings(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        filename = app.query_one("#target-filename", Input)
+        filename.value = ""
+        filename.focus()
+        await pilot.pause()
+
+        await pilot.press("r", "f")
+        await pilot.pause()
+
+        assert filename.value == "rf"
+        assert not isinstance(app.screen, FolderPicker)
+
+    assert merge_calls == []
