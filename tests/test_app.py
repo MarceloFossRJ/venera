@@ -691,11 +691,6 @@ async def test_trash_failure_is_a_warning_not_a_merge_failure(
     assert all(n["title"] != "Merge failed" for n in notifications)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Change folder (button and f key) stays enabled during a merge",
-)
 async def test_change_folder_is_locked_during_merge(
     clip_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -722,11 +717,6 @@ async def test_change_folder_is_locked_during_merge(
             await app.workers.wait_for_complete()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="focus is not returned to the file list after a merge",
-)
 async def test_focus_returns_to_file_list_after_merge(
     clip_folder: Path, merge_calls: list[tuple]
 ) -> None:

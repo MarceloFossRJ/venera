@@ -52,6 +52,14 @@ class VeneraApp(App[None]):
         Binding("q", "quit", "Quit"),
     ]
     CSS_PATH = "venera.tcss"
+    _MERGE_LOCKED = (
+        "#run_btn",
+        "#change_folder_btn",
+        "#source_file_component",
+        "#target-filename",
+        "#target-resolution",
+        "#delete-source-checkbox",
+    )
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -72,7 +80,7 @@ class VeneraApp(App[None]):
         self.run_merge()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "run" and self.merging:
+        if action in ("run", "change_folder") and self.merging:
             return None
         return True
 
@@ -149,8 +157,7 @@ class VeneraApp(App[None]):
                 )
             else:
                 self.merging = True
-                # self.query_one("#run_btn", Button).disabled = True
-                self.disable_widgets()
+                self._set_inputs_enabled(False)
                 self.refresh_bindings()
                 bar = self.query_one("#merge-progress", ProgressBar)
                 bar.update(total=None, progress=0)
@@ -221,24 +228,14 @@ class VeneraApp(App[None]):
             WorkerState.CANCELLED,
         ):
             self.merging = False
-            # self.query_one("#run_btn", Button).disabled = False
-            self.enable_widgets()
+            self._set_inputs_enabled(True)
             self.refresh_bindings()
             self.query_one("#merge-progress", ProgressBar).remove_class("running")
+            self.query_one("#source_file_component", SelectionList).focus()
 
-    def enable_widgets(self) -> None:
-        self.query_one("#delete-source-checkbox", Checkbox).disabled = False
-        self.query_one("#source_file_component", SelectionList).disabled = False
-        self.query_one("#target-filename", Input).disabled = False
-        self.query_one("#target-resolution").disabled = False
-        self.query_one("#run_btn", Button).disabled = False
-
-    def disable_widgets(self) -> None:
-        self.query_one("#delete-source-checkbox", Checkbox).disabled = True
-        self.query_one("#source_file_component", SelectionList).disabled = True
-        self.query_one("#target-filename", Input).disabled = True
-        self.query_one("#target-resolution").disabled = True
-        self.query_one("#run_btn", Button).disabled = True
+    def _set_inputs_enabled(self, enabled: bool) -> None:
+        for selector in self._MERGE_LOCKED:
+            self.query_one(selector).disabled = not enabled
 
 
 def main() -> None:
