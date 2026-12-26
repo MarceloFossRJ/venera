@@ -136,6 +136,24 @@ def test_parse_args_rejects_invalid_values(
     assert exc.value.code == 2
 
 
+@pytest.mark.parametrize("resolution", ["source", *sorted(mod.HEIGHTS)])
+def test_parse_args_accepts_every_supported_resolution(
+    monkeypatch: pytest.MonkeyPatch, resolution: str
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv", ["mov_transform.py", "a.mov", "--resolution", resolution]
+    )
+
+    assert mod.parse_args().resolution == resolution
+
+
+def test_parse_args_rejects_540_without_p(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["mov_transform.py", "a.mov", "-r", "540"])
+    with pytest.raises(SystemExit) as exc:
+        mod.parse_args()
+    assert exc.value.code == 2
+
+
 # --- mov_transform ---
 
 

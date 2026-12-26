@@ -109,6 +109,11 @@ Actions {
     padding: 1;
 }
 
+#delete-source-checkbox {
+    margin-left: 8;
+    padding: 0;
+}
+
 Input {
     padding: 0;
 }

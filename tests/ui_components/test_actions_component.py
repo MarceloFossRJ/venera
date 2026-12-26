@@ -1,6 +1,7 @@
 from textual.app import App, ComposeResult
 from textual.widgets import Button, Input, Label, ProgressBar, RadioButton, RadioSet
 
+from venera.media_transform import HEIGHTS
 from venera.ui_components.actions_component import Actions
 
 
@@ -61,7 +62,7 @@ async def test_actions_resolution_options_in_order_with_1080p_default() -> None:
 
         radio_set = app.query_one("#target-resolution", RadioSet)
         labels = [str(rb.label) for rb in radio_set.query(RadioButton)]
-        assert labels == ["1080p", "720p", "source"]
+        assert labels == ["1080p", "720p", "540p", "source"]
         assert radio_set.pressed_button is not None
         assert str(radio_set.pressed_button.label) == "1080p"
         assert radio_set.pressed_index == 0
@@ -79,7 +80,7 @@ async def test_actions_resolution_selection_is_exclusive() -> None:
         await pilot.pause()
 
         assert str(radio_set.pressed_button.label) == "720p"
-        assert [rb.value for rb in buttons] == [False, True, False]
+        assert [rb.value for rb in buttons] == [False, True, False, False]
 
 
 async def test_actions_buttons_have_labels_and_primary_variant() -> None:
@@ -121,3 +122,19 @@ async def test_actions_has_merge_progress_bar_without_eta() -> None:
         bar = app.query_one("#merge-progress", ProgressBar)
         assert bar.show_eta is False
         assert not bar.has_class("running")
+
+
+async def test_every_resolution_option_is_supported_by_media_transform() -> None:
+    # The radio label is passed to ffmpeg as-is, so a label that is not a key in
+    # HEIGHTS (or "source") would only crash when someone picked it.
+    app = ActionsHostApp()
+
+    async with app.run_test(size=(160, 30)) as pilot:
+        await pilot.pause()
+
+        radio_set = app.query_one("#target-resolution", RadioSet)
+        labels = [str(rb.label) for rb in radio_set.query(RadioButton)]
+        unsupported = [
+            label for label in labels if label != "source" and label not in HEIGHTS
+        ]
+        assert unsupported == []

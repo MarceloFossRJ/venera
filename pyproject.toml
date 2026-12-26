@@ -1,13 +1,14 @@
 [project]
 name = "venera"
 version = "0.1.0"
-description = "Add your description here"
+description = "A terminal app that merges a folder of video clips into a single file with ffmpeg."
 readme = "README.md"
 authors = [
     { name = "Marcelo Foss de Oliveira", email = "marcelo.foss.rj@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "send2trash>=2.2.0",
     "textual>=8.2.8",
     "textual-dev>=1.8.0",
 ]

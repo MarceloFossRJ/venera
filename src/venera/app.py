@@ -1,5 +1,6 @@
 import logging
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from textual import on, work
@@ -9,6 +10,7 @@ from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Footer,
     Header,
@@ -24,6 +26,7 @@ from venera.file_helpers import (
     append_suffix_to_stem,
     get_current_path,
     get_file_list_id,
+    send_to_trash_files,
 )
 from venera.logging_config import setup_logging
 from venera.media_transform import mov_transform_async
@@ -33,6 +36,12 @@ from venera.ui_components.selected_files_component import Selected
 from venera.ui_components.source_files_component import Source
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class MergeResult:
+    trashed: list[Path] = field(default_factory=list)
+    not_trashed: list[Path] = field(default_factory=list)
 
 
 class VeneraApp(App[None]):
@@ -50,6 +59,14 @@ class VeneraApp(App[None]):
         Binding("q", "quit", "Quit"),
     ]
     CSS_PATH = "venera.tcss"
+    _MERGE_LOCKED = (
+        "#run_btn",
+        "#change_folder_btn",
+        "#source_file_component",
+        "#target-filename",
+        "#target-resolution",
+        "#delete-source-checkbox",
+    )
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -70,7 +87,7 @@ class VeneraApp(App[None]):
         self.run_merge()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "run" and self.merging:
+        if action in ("run", "change_folder") and self.merging:
             return None
         return True
 
@@ -147,22 +164,34 @@ class VeneraApp(App[None]):
                 )
             else:
                 self.merging = True
-                self.query_one("#run_btn", Button).disabled = True
+                self._set_inputs_enabled(False)
                 self.refresh_bindings()
                 bar = self.query_one("#merge-progress", ProgressBar)
                 bar.update(total=None, progress=0)
                 bar.add_class("running")
+                delete_sources = self.query_one(
+                    "#delete-source-checkbox", Checkbox
+                ).value
                 self.merge_in_background(
-                    files_full_path, target_folder, target_resolution
+                    files_full_path, target_folder, target_resolution, delete_sources
                 )
 
     @work(exclusive=True, exit_on_error=False, group="merge")
     async def merge_in_background(
-        self, files: list[Path], output_path: Path, resolution: str
-    ) -> None:
+        self,
+        files: list[Path],
+        output_path: Path,
+        resolution: str,
+        delete_sources: bool,
+    ) -> MergeResult:
         await mov_transform_async(
             files, output_path, resolution, on_progress=self._on_merge_progress
         )
+        if not delete_sources:
+            return MergeResult()
+        not_trashed = send_to_trash_files(files)
+        trashed = [f for f in files if f not in not_trashed]
+        return MergeResult(trashed=trashed, not_trashed=not_trashed)
 
     def _on_merge_progress(self, done: float, total: float | None) -> None:
         self.query_one("#merge-progress", ProgressBar).update(
@@ -190,11 +219,34 @@ class VeneraApp(App[None]):
             return f"Not found: {error.filename or error}"
         return str(error)
 
+    @staticmethod
+    def _merge_success_message(result: MergeResult | None) -> tuple[str, str]:
+        """(message, severity) for a finished merge."""
+        if result is None or not (result.trashed or result.not_trashed):
+            return "Merge finished", "information"
+
+        def files(n: int) -> str:
+            return f"{n} file" if n == 1 else f"{n} files"
+
+        if not result.not_trashed:
+            return (
+                f"Merge finished, {files(len(result.trashed))} moved to Trash",
+                "information",
+            )
+        names = ", ".join(p.name for p in result.not_trashed[:3])
+        more = "…" if len(result.not_trashed) > 3 else ""
+        return (
+            f"Merge finished, but {files(len(result.not_trashed))} "
+            f"couldn't be moved to Trash: {names}{more}",
+            "warning",
+        )
+
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "merge":
             return
         if event.state == WorkerState.SUCCESS:
-            self.notify("Merge finished")
+            message, severity = self._merge_success_message(event.worker.result)
+            self.notify(message, severity=severity)
         elif event.state == WorkerState.ERROR:
             logger.error("merge failed", exc_info=event.worker.error)
             self.notify(
@@ -208,9 +260,14 @@ class VeneraApp(App[None]):
             WorkerState.CANCELLED,
         ):
             self.merging = False
-            self.query_one("#run_btn", Button).disabled = False
+            self._set_inputs_enabled(True)
             self.refresh_bindings()
             self.query_one("#merge-progress", ProgressBar).remove_class("running")
+            self.query_one("#source_file_component", SelectionList).focus()
+
+    def _set_inputs_enabled(self, enabled: bool) -> None:
+        for selector in self._MERGE_LOCKED:
+            self.query_one(selector).disabled = not enabled
 
 
 def main() -> None:

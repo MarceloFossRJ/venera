@@ -5,12 +5,14 @@ from pathlib import Path
 import pytest
 from textual.widgets import (
     Button,
+    Checkbox,
     Input,
     ProgressBar,
     RadioButton,
     RadioSet,
     SelectionList,
 )
+from textual.worker import WorkerCancelled
 
 from venera.app import VeneraApp
 from venera.ui_components.folder_modal_component import FolderPicker
@@ -110,23 +112,24 @@ async def test_run_passes_selected_paths_output_and_default_resolution(
     assert not [n for n in notifications if n["severity"] == "error"]
 
 
-async def test_run_passes_source_when_source_resolution_selected(
-    clip_folder: Path, merge_calls: list[tuple]
+@pytest.mark.parametrize("label", ["1080p", "720p", "540p", "source"])
+async def test_run_passes_selected_resolution(
+    clip_folder: Path, merge_calls: list[tuple], label: str
 ) -> None:
     app, _ = make_app()
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         await tick(pilot, app, "a.mov")
         radio_set = app.query_one("#target-resolution", RadioSet)
-        source_button = next(
-            rb for rb in radio_set.query(RadioButton) if str(rb.label) == "source"
+        button = next(
+            rb for rb in radio_set.query(RadioButton) if str(rb.label) == label
         )
-        await pilot.click(source_button)
+        await pilot.click(button)
         await pilot.pause()
         await press_run(pilot, app)
 
     assert len(merge_calls) == 1
-    assert merge_calls[0][2] == "source"
+    assert merge_calls[0][2] == label
 
 
 async def test_run_uses_typed_target_filename(
@@ -455,3 +458,265 @@ async def test_typing_in_filename_input_does_not_trigger_bindings(
         assert not isinstance(app.screen, FolderPicker)
 
     assert merge_calls == []
+
+
+# --- delete source files after a merge ---
+# send_to_trash_files is always faked here: these tests never touch the real Trash.
+
+
+@pytest.fixture
+def trash_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[Path]]:
+    calls: list[list[Path]] = []
+
+    def fake_send_to_trash_files(files: list[Path]) -> list[Path]:
+        calls.append(list(files))
+        return []
+
+    monkeypatch.setattr("venera.app.send_to_trash_files", fake_send_to_trash_files)
+    return calls
+
+
+def tick_delete_box(app: VeneraApp, value: bool = True) -> None:
+    app.query_one("#delete-source-checkbox", Checkbox).value = value
+
+
+async def test_delete_box_trashes_exactly_the_merged_files_after_success(
+    clip_folder: Path, merge_calls: list[tuple], trash_calls: list[list[Path]]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "c.mov", "a.mov")
+        tick_delete_box(app)
+        await press_run(pilot, app)
+
+    assert trash_calls == [[clip_folder / "c.mov", clip_folder / "a.mov"]]
+    assert trash_calls[0] == merge_calls[0][0]
+
+
+async def test_unticked_delete_box_trashes_nothing(
+    clip_folder: Path, merge_calls: list[tuple], trash_calls: list[list[Path]]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await press_run(pilot, app)
+
+    assert len(merge_calls) == 1
+    assert trash_calls == []
+
+
+async def test_failed_merge_trashes_nothing_even_with_delete_box_ticked(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch, trash_calls: list[list[Path]]
+) -> None:
+    async def failing_merge(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"boom")
+
+    monkeypatch.setattr("venera.app.mov_transform_async", failing_merge)
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        tick_delete_box(app)
+        await press_run(pilot, app)
+
+    assert trash_calls == []
+    assert [n["severity"] for n in notifications] == ["error"]
+
+
+async def test_cancelled_merge_trashes_nothing_even_with_delete_box_ticked(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch, trash_calls: list[list[Path]]
+) -> None:
+    async def endless_merge(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", endless_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        tick_delete_box(app)
+        await start_run(pilot, app)
+
+        app.workers.cancel_group(app, "merge")
+        with pytest.raises(WorkerCancelled):
+            await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        assert not app.merging
+        assert not app.query_one("#run_btn", Button).disabled
+
+    assert trash_calls == []
+
+
+async def test_delete_choice_is_fixed_when_run_is_pressed(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch, trash_calls: list[list[Path]]
+) -> None:
+    release = asyncio.Event()
+
+    async def slow_merge(*args, **kwargs):
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        tick_delete_box(app, True)
+        await start_run(pilot, app)
+
+        tick_delete_box(app, False)  # changing it mid-merge must not matter
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert trash_calls == [[clip_folder / "a.mov"]]
+
+
+async def test_merge_files_do_not_change_if_folder_changes_mid_merge(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch, trash_calls: list[list[Path]]
+) -> None:
+    release = asyncio.Event()
+
+    async def slow_merge(*args, **kwargs):
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    other = clip_folder / "other"
+    other.mkdir()
+    (other / "x.mov").write_bytes(b"\x00")
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        tick_delete_box(app)
+        await start_run(pilot, app)
+
+        # Simulate a folder change landing mid-merge, however it got there.
+        app.source_folder = other
+        app.selected_files_full_path_list = [other / "x.mov"]
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert trash_calls == [[clip_folder / "a.mov"]]
+
+
+LOCKED_DURING_MERGE = [
+    "#run_btn",
+    "#source_file_component",
+    "#target-filename",
+    "#target-resolution",
+    "#delete-source-checkbox",
+]
+
+
+async def test_inputs_are_locked_during_merge_and_unlocked_after(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def slow_merge(*args, **kwargs):
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await start_run(pilot, app)
+
+        for selector in LOCKED_DURING_MERGE:
+            assert app.query_one(selector).disabled, f"{selector} should be locked"
+
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        for selector in LOCKED_DURING_MERGE:
+            assert not app.query_one(selector).disabled, f"{selector} should be free"
+
+
+# --- delete source files: behaviour still to build (strict xfail) ---
+
+
+async def run_merge_with_trash_result(
+    monkeypatch: pytest.MonkeyPatch, not_trashed: list[str]
+) -> list[dict]:
+    def fake_send_to_trash_files(files: list[Path]) -> list[Path]:
+        return [f for f in files if f.name in not_trashed]
+
+    async def ok_merge(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("venera.app.send_to_trash_files", fake_send_to_trash_files)
+    monkeypatch.setattr("venera.app.mov_transform_async", ok_merge)
+    app, notifications = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov", "b.mov")
+        tick_delete_box(app)
+        await press_run(pilot, app)
+    return notifications
+
+
+async def test_success_message_says_sources_were_moved_to_trash(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notifications = await run_merge_with_trash_result(monkeypatch, not_trashed=[])
+
+    assert len(notifications) == 1
+    assert notifications[0]["severity"] == "information"
+    assert "trash" in notifications[0]["message"].lower()
+    assert "2" in notifications[0]["message"]
+
+
+async def test_trash_failure_is_a_warning_not_a_merge_failure(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notifications = await run_merge_with_trash_result(
+        monkeypatch, not_trashed=["b.mov"]
+    )
+
+    assert [n["severity"] for n in notifications] == ["warning"]
+    assert "trash" in notifications[0]["message"].lower()
+    assert all(n["title"] != "Merge failed" for n in notifications)
+
+
+async def test_change_folder_is_locked_during_merge(
+    clip_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def slow_merge(*args, **kwargs):
+        await release.wait()
+
+    monkeypatch.setattr("venera.app.mov_transform_async", slow_merge)
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await start_run(pilot, app)
+
+        try:
+            assert app.query_one("#change_folder_btn", Button).disabled
+            assert app.check_action("change_folder", ()) is None
+            await pilot.press("f")
+            await pilot.pause()
+            assert not isinstance(app.screen, FolderPicker)
+        finally:
+            release.set()
+            await app.workers.wait_for_complete()
+
+
+async def test_focus_returns_to_file_list_after_merge(
+    clip_folder: Path, merge_calls: list[tuple]
+) -> None:
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+        await press_run(pilot, app)
+
+        assert app.focused is app.query_one("#source_file_component", SelectionList)
