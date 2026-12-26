@@ -660,9 +660,6 @@ async def run_merge_with_trash_result(
     return notifications
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="success message ignores the Trash"
-)
 async def test_success_message_says_sources_were_moved_to_trash(
     clip_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -674,11 +671,6 @@ async def test_success_message_says_sources_were_moved_to_trash(
     assert "2" in notifications[0]["message"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="files that could not be trashed are not reported",
-)
 async def test_trash_failure_is_a_warning_not_a_merge_failure(
     clip_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
