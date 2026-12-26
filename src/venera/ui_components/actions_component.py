@@ -2,7 +2,15 @@ import logging
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Input, Label, ProgressBar, RadioButton, RadioSet
+from textual.widgets import (
+    Button,
+    Checkbox,
+    Input,
+    Label,
+    ProgressBar,
+    RadioButton,
+    RadioSet,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +29,8 @@ class Actions(Vertical):
                         yield RadioButton("1080p", value=True)
                         yield RadioButton("720p")
                         yield RadioButton("source")
+
+                    yield Checkbox("delete source?", id="delete-source-checkbox")
                 yield ProgressBar(id="merge-progress", show_eta=False)
 
             with Horizontal(id="actions-buttons"):

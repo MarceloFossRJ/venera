@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -64,7 +65,7 @@ def test_get_file_list_excludes_subdirectories(tmp_path: Path) -> None:
     (tmp_path / "subdir").mkdir()
 
     result = mod.get_file_list(str(tmp_path))
-    assert set(result) == {f1, f2}
+    assert set(result) == {f1}
 
 
 # --- get_file_metadata & MediaFile ---
@@ -114,3 +115,39 @@ def test_append_suffix_to_stem_default_suffix(name: str, expected: str) -> None:
 
 def test_append_suffix_to_stem_custom_suffix() -> None:
     assert mod.append_suffix_to_stem("clip.mov", "_v2") == "clip_v2.mov"
+
+
+# --- teste file delete
+
+
+def try_to_delete_a_non_media_files_fails(tmp_path: Path) -> None:
+    file_1 = tmp_path / "file-1.txt"
+    file_1.touch()
+    file_2 = tmp_path / "file-2.txt"
+    file_2.touch()
+    file_path = [file_1, file_2]
+    mod.send_to_trash_files(file_path)
+    for file in file_path:
+        assert os.path.exists(str(file_path))
+
+
+def test_file_delete_single_file(tmp_path) -> None:
+    clip1 = tmp_path / "clip1.mov"
+    clip1.touch()
+
+    file_path = [clip1]
+    mod.send_to_trash_files(file_path)
+    for file in file_path:
+        assert not os.path.exists(str(file_path))
+
+
+def test_file_delete_multiple_files(tmp_path) -> None:
+    clip1 = tmp_path / "clip1.mov"
+    clip2 = tmp_path / "clip2.mov"
+    clip1.touch()
+    clip2.touch()
+
+    file_path = [clip1, clip2]
+    mod.send_to_trash_files(file_path)
+    for file in file_path:
+        assert not os.path.exists(str(file_path))

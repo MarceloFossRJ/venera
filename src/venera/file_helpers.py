@@ -4,6 +4,8 @@ import mimetypes
 import os
 from pathlib import Path
 
+from send2trash import send2trash
+
 logger = logging.getLogger(__name__)
 
 mimetypes.init()
@@ -47,7 +49,7 @@ def get_file_list(folder: str = None) -> list[Path]:
     files_in_path = [
         item
         for item in basepath.iterdir()
-        if item.is_file()  # and is_media_file(entry)
+        if item.is_file() and is_media_file(item.name)
     ]
     return files_in_path
 
@@ -58,7 +60,7 @@ def get_file_list_id(folder: str = None) -> list[MediaFile]:
     files_in_path = (
         MediaFile(item.name, hash(item.name), basepath, item)
         for item in basepath.iterdir()
-        if item.is_file()  # and isMediaFile(entry)
+        if item.is_file() and is_media_file(item.name)
     )
     return files_in_path
 
@@ -91,6 +93,19 @@ def get_file_metadata(base_dir: str, file_name: str) -> dict[str, str]:
 def round_up(num: float, decimals: int = 0) -> float:
     multiplier = 10**decimals
     return math.ceil(num * multiplier) / multiplier
+
+
+def send_to_trash_files(files: list[Path]) -> None:
+    for file in files:
+        try:
+            if not file.is_file():
+                return
+            elif not is_media_file(file):
+                return
+            else:
+                send2trash(file)
+        except FileNotFoundError as err:
+            raise err(f"Could not delete {file}: {err}")
 
 
 if __name__ == "__main__":
