@@ -372,6 +372,41 @@ async def test_run_merges_in_tick_order(
     assert merge_calls[0][0] == [clip_folder / name for name in tick_order]
 
 
+# --- changing folder ---
+
+
+async def test_changing_folder_updates_source_title_and_files(
+    clip_folder: Path,
+) -> None:
+    other = clip_folder / "holiday"
+    other.mkdir()
+    for name in ("x.mov", "y.mov"):
+        (other / name).write_bytes(b"\x00")
+
+    app, _ = make_app()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        await tick(pilot, app, "a.mov")
+
+        await pilot.press("f")
+        await pilot.pause()
+        assert isinstance(app.screen, FolderPicker)
+        app.screen.dismiss(other)  # as if the user picked "holiday" and pressed Select
+        await pilot.pause()
+
+        selection_list = app.query_one("#source_file_component", SelectionList)
+        assert str(selection_list.border_title) == f"Source folder: {other}"
+        shown = [
+            selection_list.get_option_at_index(i).value
+            for i in range(selection_list.option_count)
+        ]
+        assert sorted(shown) == sorted(f.id for f in app.source_files_list)
+        assert sorted(f.name for f in app.source_files_list) == ["x.mov", "y.mov"]
+        # The old selection does not carry over to the new folder.
+        assert selection_list.selected == []
+        assert app.selected_files_full_path_list == []
+
+
 # --- keyboard bindings ---
 
 

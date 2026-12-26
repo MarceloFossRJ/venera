@@ -126,9 +126,8 @@ class VeneraApp(App[None]):
             if folder is not None:
                 self.source_folder = folder
                 self.source_files_list = list(get_file_list_id(folder))
-                self.query_one(Source).set_files(self.source_files_list)
-                self.update_selected_files_component()  # clear the table explicitly
-                logger.info("[FOLDER SELECT]: New folder selected: %s", folder)
+                self.query_one(Source).set_files(self.source_files_list, folder)
+                self.update_selected_files_component()
 
         self.push_screen(FolderPicker(self.source_folder), on_folder_chosen)
 
