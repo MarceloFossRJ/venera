@@ -95,17 +95,19 @@ def round_up(num: float, decimals: int = 0) -> float:
     return math.ceil(num * multiplier) / multiplier
 
 
-def send_to_trash_files(files: list[Path]) -> None:
+def send_to_trash_files(files: list[Path]) -> list[Path]:
+    """Move media files to the Trash; return the ones that were not trashed."""
+    not_trashed = []
     for file in files:
+        if not file.is_file() or not is_media_file(file):
+            not_trashed.append(file)
+            continue
         try:
-            if not file.is_file():
-                return
-            elif not is_media_file(file):
-                return
-            else:
-                send2trash(file)
-        except FileNotFoundError as err:
-            raise err(f"Could not delete {file}: {err}")
+            send2trash(file)
+        except OSError:
+            logger.exception("Could not move %s to Trash", file)
+            not_trashed.append(file)
+    return not_trashed
 
 
 if __name__ == "__main__":

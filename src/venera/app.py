@@ -9,6 +9,7 @@ from textual.containers import Horizontal, HorizontalScroll
 from textual.events import Mount
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Footer,
     Header,
@@ -24,6 +25,7 @@ from venera.file_helpers import (
     append_suffix_to_stem,
     get_current_path,
     get_file_list_id,
+    send_to_trash_files,
 )
 from venera.logging_config import setup_logging
 from venera.media_transform import mov_transform_async
@@ -147,22 +149,33 @@ class VeneraApp(App[None]):
                 )
             else:
                 self.merging = True
-                self.query_one("#run_btn", Button).disabled = True
+                # self.query_one("#run_btn", Button).disabled = True
+                self.disable_widgets()
                 self.refresh_bindings()
                 bar = self.query_one("#merge-progress", ProgressBar)
                 bar.update(total=None, progress=0)
                 bar.add_class("running")
+                delete_sources = self.query_one(
+                    "#delete-source-checkbox", Checkbox
+                ).value
                 self.merge_in_background(
-                    files_full_path, target_folder, target_resolution
+                    files_full_path, target_folder, target_resolution, delete_sources
                 )
 
     @work(exclusive=True, exit_on_error=False, group="merge")
     async def merge_in_background(
-        self, files: list[Path], output_path: Path, resolution: str
+        self,
+        files: list[Path],
+        output_path: Path,
+        resolution: str,
+        delete_sources: bool,
     ) -> None:
         await mov_transform_async(
             files, output_path, resolution, on_progress=self._on_merge_progress
         )
+        if delete_sources:
+            return send_to_trash_files(files)
+        return []
 
     def _on_merge_progress(self, done: float, total: float | None) -> None:
         self.query_one("#merge-progress", ProgressBar).update(
@@ -208,9 +221,24 @@ class VeneraApp(App[None]):
             WorkerState.CANCELLED,
         ):
             self.merging = False
-            self.query_one("#run_btn", Button).disabled = False
+            # self.query_one("#run_btn", Button).disabled = False
+            self.enable_widgets()
             self.refresh_bindings()
             self.query_one("#merge-progress", ProgressBar).remove_class("running")
+
+    def enable_widgets(self) -> None:
+        self.query_one("#delete-source-checkbox", Checkbox).disabled = False
+        self.query_one("#source_file_component", SelectionList).disabled = False
+        self.query_one("#target-filename", Input).disabled = False
+        self.query_one("#target-resolution").disabled = False
+        self.query_one("#run_btn", Button).disabled = False
+
+    def disable_widgets(self) -> None:
+        self.query_one("#delete-source-checkbox", Checkbox).disabled = True
+        self.query_one("#source_file_component", SelectionList).disabled = True
+        self.query_one("#target-filename", Input).disabled = True
+        self.query_one("#target-resolution").disabled = True
+        self.query_one("#run_btn", Button).disabled = True
 
 
 def main() -> None:
